@@ -1,0 +1,302 @@
+/*
+ * Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+ *
+ * WSO2 LLC. licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package io.ballerina.lib.aws;
+
+import io.ballerina.runtime.api.utils.StringUtils;
+import io.ballerina.runtime.api.values.BArray;
+import io.ballerina.runtime.api.values.BDecimal;
+import io.ballerina.runtime.api.values.BMap;
+import io.ballerina.runtime.api.values.BString;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The five client settings of the shared {@code ballerinax/aws} package (proxy, secureSocket, timeout,
+ * retryConfig, poolConfig) as validated Java values. Every component is {@code null} when the user did not set it,
+ * in which case {@link ClientConfigUtils} leaves the AWS SDK default untouched.
+ * <p>
+ * The values are validated when the settings are created ({@link #from}, {@link #of}), so an invalid
+ * configuration fails at client initialization and never on the first request. Certificate files are read later,
+ * by {@link ClientConfigUtils}, when the HTTP client is configured (also at initialization).
+ *
+ * @param proxy        the forward proxy, or {@code null}
+ * @param secureSocket the TLS settings, or {@code null}
+ * @param timeout      the connection and socket timeout, or {@code null}
+ * @param retry        the retry settings, or {@code null}
+ * @param pool         the connection pool settings, or {@code null}
+ */
+public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration timeout, Retry retry, Pool pool) {
+
+    /**
+     * No setting is configured: every SDK default applies.
+     */
+    public static final ClientSettings NONE = new ClientSettings(null, null, null, null, null);
+
+    private static final BString PROXY = StringUtils.fromString("proxy");
+    private static final BString SECURE_SOCKET = StringUtils.fromString("secureSocket");
+    private static final BString TIMEOUT = StringUtils.fromString("timeout");
+    private static final BString RETRY_CONFIG = StringUtils.fromString("retryConfig");
+    private static final BString POOL_CONFIG = StringUtils.fromString("poolConfig");
+
+    private static final BString HOST = StringUtils.fromString("host");
+    private static final BString PORT = StringUtils.fromString("port");
+    private static final BString USER_NAME = StringUtils.fromString("userName");
+    private static final BString PASSWORD = StringUtils.fromString("password");
+    private static final BString ENABLE = StringUtils.fromString("enable");
+    private static final BString CERT = StringUtils.fromString("cert");
+    private static final BString VERIFY_HOST_NAME = StringUtils.fromString("verifyHostName");
+    private static final BString TRUST_STORE_PATH = StringUtils.fromString("path");
+    private static final BString COUNT = StringUtils.fromString("count");
+    private static final BString INTERVAL = StringUtils.fromString("interval");
+    private static final BString MAX_WAIT_INTERVAL = StringUtils.fromString("maxWaitInterval");
+    private static final BString STATUS_CODES = StringUtils.fromString("statusCodes");
+    private static final BString MAX_ACTIVE_CONNECTIONS = StringUtils.fromString("maxActiveConnections");
+    private static final BString WAIT_TIME = StringUtils.fromString("waitTime");
+    private static final BString MIN_EVICTABLE_IDLE_TIME = StringUtils.fromString("minEvictableIdleTime");
+
+    /**
+     * Forward proxy settings.
+     *
+     * @param host     the proxy host
+     * @param port     the proxy port
+     * @param userName the proxy user name, or {@code null}
+     * @param password the proxy password, or {@code null}
+     */
+    public record Proxy(String host, int port, String userName, String password) {
+        public Proxy {
+            if (host == null || host.isBlank()) {
+                throw new IllegalArgumentException("Invalid proxy configuration: 'host' must not be empty");
+            }
+            if (port < 1 || port > 65535) {
+                throw new IllegalArgumentException(
+                        "Invalid proxy configuration: 'port' must be between 1 and 65535, but was " + port);
+            }
+        }
+    }
+
+    /**
+     * TLS settings. At most one of {@code certFile} and {@code trustStoreFile} is set.
+     *
+     * @param enable             {@code false} trusts every certificate and skips host name verification
+     * @param certFile           path of a PEM file with additional trusted certificates, or {@code null}
+     * @param trustStoreFile     path of an additional PKCS12 or JKS trust store, or {@code null}
+     * @param trustStorePassword the trust store password, or {@code null}
+     * @param verifyHostName     {@code false} skips host name verification
+     */
+    public record SecureSocket(boolean enable, String certFile, String trustStoreFile, String trustStorePassword,
+                               boolean verifyHostName) {
+        public SecureSocket {
+            if (certFile != null && trustStoreFile != null) {
+                throw new IllegalArgumentException(
+                        "Invalid secureSocket configuration: 'cert' must be a path or a trust store, not both");
+            }
+        }
+    }
+
+    /**
+     * Retry settings.
+     *
+     * @param count           the number of retries after the first attempt
+     * @param interval        the initial back-off, or {@code null} for the SDK default
+     * @param maxWaitInterval the back-off cap, or {@code null} for the SDK default
+     * @param statusCodes     HTTP status codes to retry in addition to the SDK defaults
+     */
+    public record Retry(int count, Duration interval, Duration maxWaitInterval, List<Integer> statusCodes) {
+        public Retry {
+            if (count < 0) {
+                throw new IllegalArgumentException(
+                        "Invalid retryConfig: 'count' must not be negative, but was " + count);
+            }
+            requirePositive("retryConfig.interval", interval);
+            requirePositive("retryConfig.maxWaitInterval", maxWaitInterval);
+            if (interval != null && maxWaitInterval != null && interval.compareTo(maxWaitInterval) > 0) {
+                throw new IllegalArgumentException(
+                        "Invalid retryConfig: 'interval' must not be greater than 'maxWaitInterval'");
+            }
+            statusCodes = statusCodes == null ? List.of() : List.copyOf(statusCodes);
+            for (int code : statusCodes) {
+                if (code < 100 || code > 599) {
+                    throw new IllegalArgumentException(
+                            "Invalid retryConfig: 'statusCodes' must be HTTP status codes (100-599), but got " + code);
+                }
+            }
+        }
+    }
+
+    /**
+     * Connection pool settings.
+     *
+     * @param maxActiveConnections the maximum number of connections, or {@code null}
+     * @param waitTime             how long to wait for a free connection, or {@code null}
+     * @param minEvictableIdleTime how long a connection may stay idle before it is closed, or {@code null}
+     */
+    public record Pool(Integer maxActiveConnections, Duration waitTime, Duration minEvictableIdleTime) {
+        public Pool {
+            if (maxActiveConnections != null && maxActiveConnections < 1) {
+                throw new IllegalArgumentException("Invalid poolConfig: 'maxActiveConnections' must be positive, "
+                        + "but was " + maxActiveConnections);
+            }
+            requirePositive("poolConfig.waitTime", waitTime);
+            requirePositive("poolConfig.minEvictableIdleTime", minEvictableIdleTime);
+        }
+    }
+
+    public ClientSettings {
+        requirePositive("timeout", timeout);
+    }
+
+    /**
+     * Reads the five settings from a connector's {@code ConnectionConfig} map (fields {@code proxy},
+     * {@code secureSocket}, {@code timeout}, {@code retryConfig} and {@code poolConfig}); absent fields are
+     * not set.
+     *
+     * @param bConnectionConfig the Ballerina connection configuration
+     * @return the validated settings
+     * @throws IllegalArgumentException if a value is invalid
+     */
+    @SuppressWarnings("unchecked")
+    public static ClientSettings from(BMap<BString, Object> bConnectionConfig) {
+        if (bConnectionConfig == null) {
+            return NONE;
+        }
+        return of(bConnectionConfig.get(PROXY), bConnectionConfig.get(SECURE_SOCKET),
+                bConnectionConfig.get(TIMEOUT), bConnectionConfig.get(RETRY_CONFIG),
+                bConnectionConfig.get(POOL_CONFIG));
+    }
+
+    /**
+     * Reads the five settings from the Ballerina values. Each argument is the Ballerina value as received by the
+     * native function, or {@code null} when it is nil.
+     *
+     * @param bProxy        {@code aws:ProxyConfig?}
+     * @param bSecureSocket {@code aws:ClientSecureSocket?}
+     * @param bTimeout      {@code decimal?} in seconds
+     * @param bRetry        {@code aws:RetryConfig?}
+     * @param bPool         {@code aws:PoolConfig?}
+     * @return the validated settings
+     * @throws IllegalArgumentException if a value is invalid
+     */
+    @SuppressWarnings("unchecked")
+    public static ClientSettings of(Object bProxy, Object bSecureSocket, Object bTimeout, Object bRetry,
+                                    Object bPool) {
+        if (bProxy == null && bSecureSocket == null && bTimeout == null && bRetry == null && bPool == null) {
+            return NONE;
+        }
+        return new ClientSettings(
+                bProxy == null ? null : proxy((BMap<BString, Object>) bProxy),
+                bSecureSocket == null ? null : secureSocket((BMap<BString, Object>) bSecureSocket),
+                seconds(bTimeout),
+                bRetry == null ? null : retry((BMap<BString, Object>) bRetry),
+                bPool == null ? null : pool((BMap<BString, Object>) bPool));
+    }
+
+    /**
+     * Whether any setting that applies to the HTTP client (rather than to the retry policy) is set.
+     */
+    boolean hasHttpClientSettings() {
+        return proxy != null || secureSocket != null || timeout != null || pool != null;
+    }
+
+    private static Proxy proxy(BMap<BString, Object> b) {
+        return new Proxy(b.getStringValue(HOST).getValue(), toInt(b.getIntValue(PORT), "proxy.port"),
+                optionalString(b, USER_NAME), optionalString(b, PASSWORD));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static SecureSocket secureSocket(BMap<BString, Object> b) {
+        boolean enable = !b.containsKey(ENABLE) || b.getBooleanValue(ENABLE);
+        boolean verifyHostName = !b.containsKey(VERIFY_HOST_NAME) || b.getBooleanValue(VERIFY_HOST_NAME);
+        String certFile = null;
+        String trustStoreFile = null;
+        String trustStorePassword = null;
+        Object cert = b.get(CERT);
+        if (cert instanceof BString pem) {
+            certFile = pem.getValue();
+        } else if (cert != null) {
+            BMap<BString, Object> trustStore = (BMap<BString, Object>) cert;
+            trustStoreFile = trustStore.getStringValue(TRUST_STORE_PATH).getValue();
+            trustStorePassword = trustStore.getStringValue(PASSWORD).getValue();
+        }
+        return new SecureSocket(enable, certFile, trustStoreFile, trustStorePassword, verifyHostName);
+    }
+
+    private static Retry retry(BMap<BString, Object> b) {
+        List<Integer> statusCodes = new ArrayList<>();
+        if (b.get(STATUS_CODES) instanceof BArray codes) {
+            for (int i = 0; i < codes.size(); i++) {
+                statusCodes.add(toInt(codes.getInt(i), "retryConfig.statusCodes"));
+            }
+        }
+        return new Retry(toInt(b.getIntValue(COUNT), "retryConfig.count"), seconds(b.get(INTERVAL)),
+                seconds(b.get(MAX_WAIT_INTERVAL)), statusCodes);
+    }
+
+    private static Pool pool(BMap<BString, Object> b) {
+        Integer max = b.containsKey(MAX_ACTIVE_CONNECTIONS)
+                ? Integer.valueOf(toInt(b.getIntValue(MAX_ACTIVE_CONNECTIONS), "poolConfig.maxActiveConnections"))
+                : null;
+        return new Pool(max, seconds(b.get(WAIT_TIME)), seconds(b.get(MIN_EVICTABLE_IDLE_TIME)));
+    }
+
+    private static String optionalString(BMap<BString, Object> b, BString key) {
+        return b.containsKey(key) ? b.getStringValue(key).getValue() : null;
+    }
+
+    private static int toInt(long value, String field) {
+        if (value > Integer.MAX_VALUE || value < Integer.MIN_VALUE) {
+            throw new IllegalArgumentException("Invalid value for '" + field + "': " + value + " is out of range");
+        }
+        return (int) value;
+    }
+
+    /**
+     * Converts a Ballerina {@code decimal} of seconds (or {@code null}) to a {@link Duration}.
+     */
+    private static Duration seconds(Object bDecimal) {
+        if (bDecimal == null) {
+            return null;
+        }
+        BigDecimal value = ((BDecimal) bDecimal).decimalValue();
+        return seconds(value);
+    }
+
+    /**
+     * Converts decimal seconds to a {@link Duration} with millisecond precision at least; negative values are
+     * kept (and rejected by validation) rather than silently clamped.
+     */
+    static Duration seconds(BigDecimal value) {
+        try {
+            return Duration.ofNanos(value.movePointRight(9).setScale(0, RoundingMode.HALF_UP).longValueExact());
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("Invalid duration: " + value.toPlainString() + " seconds is too large",
+                    e);
+        }
+    }
+
+    private static void requirePositive(String field, Duration value) {
+        if (value != null && (value.isNegative() || value.isZero())) {
+            throw new IllegalArgumentException("Invalid " + field + ": must be greater than zero, but was "
+                    + value.toMillis() / 1000.0 + " seconds");
+        }
+    }
+}

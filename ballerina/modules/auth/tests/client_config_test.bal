@@ -1,0 +1,129 @@
+// Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+//
+// WSO2 LLC. licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+import aws;
+import ballerina/test;
+
+// The mock STS of sts_endpoint_test.bal doubles as the forward proxy: a request to an unresolvable host only
+// reaches it when the provider's STS client really goes through the configured proxy.
+const UNRESOLVABLE_STS_ENDPOINT = "http://sts.proxied.invalid";
+
+isolated function assumeRoleConfig(string endpoint) returns AssumeRoleConfig => {
+    roleArn: "arn:aws:iam::111111111111:role/test-role",
+    stsEndpoint: {customEndpoint: endpoint},
+    sourceCredentials: staticAuth
+};
+
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testAssumeRoleThroughProxy() returns error? {
+    CredentialProvider provider = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT),
+        proxy = {host: "localhost", port: MOCK_STS_PORT});
+    Credentials credentials = check provider.getCredentials();
+    test:assertEquals(credentials.accessKeyId, PROXIED_KEY_PREFIX + "AssumeRole");
+    check provider.close();
+}
+
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testAssumeRoleWithoutProxyCannotReachUnresolvableEndpoint() returns error? {
+    CredentialProvider provider = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT),
+        retryConfig = {count: 0});
+    Credentials|CredentialResolutionError result = provider.getCredentials();
+    test:assertTrue(result is CredentialResolutionError);
+    check provider.close();
+}
+
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testAllClientSettingsTogether() returns error? {
+    CredentialProvider provider = check new (assumeRoleConfig(MOCK_STS_ROOT_ENDPOINT),
+        secureSocket = {verifyHostName: false},
+        timeout = 5,
+        retryConfig = {count: 2, interval: 0.01, maxWaitInterval: 0.1, statusCodes: [429]},
+        poolConfig = {maxActiveConnections: 5, waitTime: 2, minEvictableIdleTime: 30}
+    );
+    Credentials credentials = check provider.getCredentials();
+    test:assertEquals(credentials.accessKeyId, ROOT_KEY_PREFIX + "AssumeRole");
+    check provider.close();
+}
+
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testClientSettingsAreIgnoredByStaticCredentials() returns error? {
+    CredentialProvider provider = check new (staticAuth, proxy = {host: "localhost", port: 1}, timeout = 5);
+    Credentials credentials = check provider.getCredentials();
+    test:assertEquals(credentials.accessKeyId, dummyAccessKeyId);
+    check provider.close();
+}
+
+type InvalidSettingCase [aws:ProxyConfig?, aws:ClientSecureSocket?, decimal?, aws:RetryConfig?, aws:PoolConfig?, string];
+
+function invalidClientSettingCases() returns map<InvalidSettingCase> => {
+    "proxy port zero": [{host: "proxy", port: 0}, (), (), (), (), "'port'"],
+    "proxy port too large": [{host: "proxy", port: 70000}, (), (), (), (), "70000"],
+    "proxy empty host": [{host: "", port: 3128}, (), (), (), (), "'host'"],
+    "missing certificate file": [(), {cert: "modules/auth/tests/resources/missing.pem"}, (), (), (), "missing.pem"],
+    "certificate that is not a certificate": [
+        (),
+        {cert: "modules/auth/tests/resources/credentials"},
+        (),
+        (),
+        (),
+        "credentials"
+    ],
+    "missing trust store": [
+        (),
+        {cert: {path: "modules/auth/tests/resources/missing.p12", password: "x"}},
+        (),
+        (),
+        (),
+        "missing.p12"
+    ],
+    "zero timeout": [(), (), 0, (), (), "timeout"],
+    "negative timeout": [(), (), -3, (), (), "timeout"],
+    "negative retry count": [(), (), (), {count: -1}, (), "'count'"],
+    "negative retry interval": [(), (), (), {count: 1, interval: -1}, (), "interval"],
+    "interval above the maximum": [(), (), (), {count: 1, interval: 5, maxWaitInterval: 1}, (), "maxWaitInterval"],
+    "invalid retry status code": [(), (), (), {count: 1, statusCodes: [42]}, (), "42"],
+    "zero pool size": [(), (), (), (), {maxActiveConnections: 0}, "maxActiveConnections"],
+    "negative pool wait time": [(), (), (), (), {waitTime: -1}, "waitTime"]
+};
+
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"],
+    dataProvider: invalidClientSettingCases
+}
+isolated function testInvalidClientSettingsFailAtInit(aws:ProxyConfig? proxy, aws:ClientSecureSocket? secureSocket,
+        decimal? timeout, aws:RetryConfig? retryConfig, aws:PoolConfig? poolConfig, string expectedInMessage)
+        returns error? {
+    // Even a source that makes no network call validates the settings at init
+    CredentialProvider|CredentialResolutionError provider = new (staticAuth, proxy, secureSocket, timeout,
+        retryConfig, poolConfig);
+    if provider is CredentialProvider {
+        check provider.close();
+        test:assertFail("expected an error for the invalid setting");
+    }
+    // As for every credential error, the message names the action and the cause says what is wrong
+    error? cause = provider.cause();
+    string causeMessage = cause is error ? cause.message() : "";
+    test:assertTrue(causeMessage.includes(expectedInMessage),
+        string `expected '${expectedInMessage}' in the cause: ${causeMessage}`);
+}

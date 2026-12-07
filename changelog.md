@@ -5,6 +5,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+### Added
+- Add the `aws:ProxyConfig`, `aws:ClientSecureSocket`, `aws:RetryConfig` and `aws:PoolConfig` types for the HTTP client settings of AWS connectors (proxy, additional trusted certificates, retries and connection pool; timeouts are plain `decimal` seconds)
+- Add the `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` parameters to `auth:CredentialProvider` so that the STS, SSO and SSO-OIDC calls of assume-role, web identity and IAM Identity Center credentials honour them. They are validated at initialization
+- Add the Java helpers `ClientSettings` and `ClientConfigUtils` that connectors use to apply the same settings to their AWS SDK clients
+
+### Changed
+- Upgrade the AWS SDK for Java to 2.42.0
+
 ### Fixed
 - [[9346] Fix the path of a custom STS endpoint being dropped from assume-role and web identity requests](https://github.com/ballerina-platform/ballerina-library/issues/9346)
 

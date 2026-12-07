@@ -37,6 +37,7 @@ The conforming implementation of the specification is released. Any deviation fr
     * 4.2 [`SignatureRequest`](#42-signaturerequest)
     * 4.3 [`EndpointConfig`](#43-endpointconfig)
     * 4.4 [`ErrorDetails`](#44-errordetails)
+    * 4.5 [Client Settings](#45-client-settings)
 5. [Errors](#5-errors)
     * 5.1 [`Error`](#51-error)
     * 5.2 [`CredentialResolutionError`](#52-credentialresolutionerror)
@@ -106,7 +107,9 @@ The `auth:CredentialProvider` is the central abstraction for credential resoluti
 
 ```ballerina
 public isolated class CredentialProvider {
-    public isolated function init(AuthConfig config) returns CredentialResolutionError?;
+    public isolated function init(AuthConfig config, aws:ProxyConfig? proxy = (),
+            aws:ClientSecureSocket? secureSocket = (), decimal? timeout = (), aws:RetryConfig? retryConfig = (),
+            aws:PoolConfig? poolConfig = ()) returns CredentialResolutionError?;
     public isolated function getCredentials() returns Credentials|CredentialResolutionError;
     public isolated function close() returns Error?;
 }
@@ -115,6 +118,8 @@ public isolated class CredentialProvider {
 A `CredentialProvider` is long-lived — constructed once (typically alongside a connector client) and reused for the lifetime of the program. Each call to `getCredentials()` returns credentials that are valid at the time of the call: if the underlying source produces temporary credentials (STS assume-role, SSO, EC2/ECS instance profile), the provider refreshes them transparently before they expire, and cached, still-valid credentials are served without a new network call.
 
 `close()` releases resources held by the underlying provider (background refresh threads, HTTP connections opened for STS/SSO calls). See [Resource Cleanup](#73-resource-cleanup).
+
+The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` parameters configure the HTTP client of the STS, SSO and SSO-OIDC calls the provider makes (assume-role, web identity and IAM Identity Center sources; including the calls for a nested `sourceCredentials`). Sources that make no HTTP call (static, profile, process) and the EC2/ECS metadata calls of `DEFAULT_CREDENTIALS` ignore them. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Settings](#45-client-settings). Omitting all of them behaves exactly as before.
 
 #### 2.2.2 Signer
 
@@ -322,6 +327,56 @@ public type ErrorDetails record {|
     string requestId?;
 |};
 ```
+
+### 4.5 Client Settings
+
+Four record types and a plain `decimal` describe how to connect to AWS. Connectors declare them as optional fields (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`) in their `ConnectionConfig`, next to `endpoint`, and pass the same values to `auth:CredentialProvider` so that STS/SSO calls behave like the service calls. Native code of connectors applies them to AWS SDK clients with `io.ballerina.lib.aws.ClientSettings` and `io.ballerina.lib.aws.ClientConfigUtils`. A setting that is not set keeps the AWS SDK default.
+
+#### `ProxyConfig`
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `host` | `string` | — | Host name or IP address of the forward proxy |
+| `port` | `int` | — | Port of the proxy (1-65535) |
+| `userName` | `string?` | — | User name for proxy authentication (basic) |
+| `password` | `string?` | — | Password for proxy authentication |
+
+When set, the proxy is used for every request of the client, and the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment variables and the `http.proxyHost` family of JVM system properties are ignored for it (so `NO_PROXY` cannot silently bypass the configured proxy).
+
+#### `ClientSecureSocket`
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified. **For local development and testing only** |
+| `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them |
+| `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request |
+
+#### `timeout`
+
+A `decimal` number of seconds, applied as the connection timeout and the socket (read) timeout. The AWS SDK defaults apply when it is not set.
+
+#### `RetryConfig`
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `count` | `int` | — | Number of retries after the first attempt (maximum attempts = `count + 1`); `0` disables retries |
+| `interval` | `decimal?` | SDK default (0.1 s) | Initial back-off in seconds; the wait doubles on every retry (exponential back-off) |
+| `maxWaitInterval` | `decimal?` | SDK default (20 s) | Upper limit of the back-off in seconds |
+| `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default |
+
+Retrying can duplicate the effect of operations that are not idempotent (for example sending a message to a standard queue).
+
+#### `PoolConfig`
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `maxActiveConnections` | `int?` | SDK default (50) | Maximum number of concurrent connections |
+| `waitTime` | `decimal?` | SDK default (10 s) | Seconds to wait for a free connection from the pool |
+| `minEvictableIdleTime` | `decimal?` | SDK default (60 s) | Seconds after which an idle connection is closed |
+
+#### Validation
+
+Invalid values (a proxy port outside 1-65535, an empty proxy host, a certificate file or trust store that does not exist or cannot be read, a wrong trust store password, a zero or negative duration, a negative `count`, `interval` greater than `maxWaitInterval`, a status code outside 100-599, a pool size below 1) are reported when the provider or connector client is initialized, never on the first request.
 
 ## 5. Errors
 

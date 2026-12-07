@@ -13,6 +13,7 @@
 // KIND, either express or implied.  See the License for the
 // specific language governing permissions and limitations
 // under the License.
+import ballerina/crypto;
 
 # AWS regions.
 public enum Region {
@@ -80,4 +81,57 @@ public type EndpointConfig record {|
     # Full endpoint URL override (e.g. `http://localhost:4566`). When set,
     # all other options are ignored and the value is returned as given
     string customEndpoint?;
+|};
+
+# Forward (HTTP) proxy that the SDK's HTTP traffic is routed through. When set, it takes
+# precedence over the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment variables and the
+# `http.proxyHost` family of JVM system properties, which are then ignored for that client.
+# All requests, including those to a custom endpoint, go through the proxy.
+public type ProxyConfig record {|
+    # Host name or IP address of the proxy
+    string host;
+    # Port of the proxy
+    int port;
+    # User name for proxy authentication
+    string userName?;
+    # Password for proxy authentication
+    string password?;
+|};
+
+# TLS trust settings for the connection to the AWS service (or the proxy/gateway in front
+# of it). Certificates configured here are added to the JVM's default trust anchors; they
+# do not replace them.
+public type ClientSecureSocket record {|
+    # Enable certificate validation. When `false`, every server certificate is trusted and the
+    # host name is not verified. Use this only for local development and testing
+    boolean enable = true;
+    # Additional trusted certificates: either the path to a PEM file holding one or more
+    # CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`
+    crypto:TrustStore|string cert?;
+    # Verify that the server certificate matches the host name of the request
+    boolean verifyHostName = true;
+|};
+
+# Retry settings. The AWS SDK already retries transient failures by default; this tunes how many times and how
+# long to wait between the attempts.
+public type RetryConfig record {|
+    # Number of retries after the first attempt. `0` disables retries
+    int count;
+    # Initial wait before the first retry, in seconds. The wait doubles on every further retry
+    # (exponential back-off). The SDK default (0.1 s) applies when not set
+    decimal interval?;
+    # Upper limit of the wait between two attempts, in seconds. The SDK default (20 s) applies when not set
+    decimal maxWaitInterval?;
+    # HTTP status codes to retry in addition to the ones the SDK retries by default
+    int[] statusCodes?;
+|};
+
+# Connection pool settings. Settings that are not set keep the AWS SDK defaults.
+public type PoolConfig record {|
+    # Maximum number of concurrent connections
+    int maxActiveConnections?;
+    # Maximum time to wait for a free connection from the pool, in seconds
+    decimal waitTime?;
+    # Time after which an idle connection is closed, in seconds
+    decimal minEvictableIdleTime?;
 |};

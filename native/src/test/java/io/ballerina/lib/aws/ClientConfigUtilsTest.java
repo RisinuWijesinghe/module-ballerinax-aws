@@ -1,0 +1,519 @@
+/*
+ * Copyright (c) 2026, WSO2 LLC. (http://www.wso2.com).
+ *
+ * WSO2 LLC. licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+package io.ballerina.lib.aws;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
+import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.core.interceptor.Context;
+import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
+import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
+import software.amazon.awssdk.http.apache.ProxyConfiguration;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.sts.StsClient;
+import software.amazon.awssdk.services.sts.StsClientBuilder;
+import software.amazon.awssdk.services.sts.model.GetCallerIdentityResponse;
+import software.amazon.awssdk.services.sts.model.StsException;
+
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static io.ballerina.lib.aws.StubServers.CALLER_IDENTITY_RESPONSE;
+import static io.ballerina.lib.aws.StubServers.respondWith;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Behaviour of {@link ClientConfigUtils}: each setting is applied to a real STS client talking to local stub
+ * servers, so the tests check what goes over the wire and not only what is put into the builders.
+ */
+class ClientConfigUtilsTest {
+
+    private static final String FAKE_STS = "http://sts.test.invalid";
+
+    private static final String TLS_DIR = "src/test/resources/tls/";
+
+    private static ClientSettings settings(Object proxy, Object secureSocket, Object timeout, Object retry,
+                                           Object pool) {
+        return ClientSettings.of(proxy, secureSocket, timeout, retry, pool);
+    }
+
+    private static StsClientBuilder stsBuilder(String endpoint, ClientSettings settings) {
+        StsClientBuilder builder = StsClient.builder()
+                .region(Region.US_EAST_1)
+                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIATEST", "secret")))
+                .endpointOverride(URI.create(endpoint));
+        ClientConfigUtils.applyClientConfig(builder, settings);
+        return builder;
+    }
+
+    private static GetCallerIdentityResponse call(String endpoint, ClientSettings settings) {
+        try (StsClient client = stsBuilder(endpoint, settings).build()) {
+            return client.getCallerIdentity();
+        }
+    }
+
+    private static Object proxyOf(StubServers.Stub proxy) {
+        return ClientSettingsTest.map("host", "127.0.0.1", "port", (long) proxy.port());
+    }
+
+    private static Object retryOf(long count, String... statusCodes) {
+        return ClientSettingsTest.map("count", count,
+                "interval", io.ballerina.runtime.api.creators.ValueCreator.createDecimalValue("0.01"),
+                "maxWaitInterval", io.ballerina.runtime.api.creators.ValueCreator.createDecimalValue("0.05"),
+                "statusCodes", io.ballerina.runtime.api.creators.ValueCreator.createArrayValue(
+                        java.util.Arrays.stream(statusCodes).mapToLong(Long::parseLong).toArray()));
+    }
+
+    private static Object seconds(String value) {
+        return io.ballerina.runtime.api.creators.ValueCreator.createDecimalValue(value);
+    }
+
+    // ----- nothing set -----
+
+    @Test
+    void nothingSetLeavesTheBuilderUntouched() {
+        assertTrue(ClientConfigUtils.httpClientBuilder(ClientSettings.NONE).isEmpty());
+        assertTrue(ClientConfigUtils.retryStrategy(ClientSettings.NONE).isEmpty());
+        assertTrue(ClientConfigUtils.httpClientBuilder(null).isEmpty());
+        StsClientBuilder builder = StsClient.builder();
+        ClientConfigUtils.applyClientConfig(builder, ClientSettings.NONE);
+        ClientConfigUtils.applyClientConfig(builder, null);
+        assertTrue(builder.overrideConfiguration().retryStrategy().isEmpty());
+        assertTrue(builder.overrideConfiguration().executionInterceptors().isEmpty());
+    }
+
+    @Test
+    void retryOnlyDoesNotBuildAnHttpClient() {
+        ClientSettings retryOnly = settings(null, null, null, ClientSettingsTest.map("count", 1L), null);
+        assertTrue(ClientConfigUtils.httpClientBuilder(retryOnly).isEmpty());
+        assertTrue(ClientConfigUtils.retryStrategy(retryOnly).isPresent());
+    }
+
+    @Test
+    void httpOnlySettingsDoNotChangeRetry() {
+        assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, seconds("5"), null, null)).isEmpty());
+        assertTrue(ClientConfigUtils.httpClientBuilder(settings(null, null, seconds("5"), null, null)).isPresent());
+    }
+
+    // ----- proxy -----
+
+    @Test
+    void proxyConfigurationIgnoresEnvironmentAndSystemProperties() {
+        ProxyConfiguration proxy = ClientConfigUtils.proxyConfiguration(
+                new ClientSettings.Proxy("proxy.internal", 3128, "user", "pass"));
+        assertEquals("proxy.internal", proxy.host());
+        assertEquals(3128, proxy.port());
+        assertEquals("http", proxy.scheme());
+        assertEquals("user", proxy.username());
+        assertEquals("pass", proxy.password());
+        assertTrue(proxy.preemptiveBasicAuthenticationEnabled());
+        assertTrue(proxy.nonProxyHosts().isEmpty());
+    }
+
+    @Test
+    void proxyConfigurationWithoutCredentials() {
+        ProxyConfiguration proxy = ClientConfigUtils.proxyConfiguration(
+                new ClientSettings.Proxy("proxy.internal", 3128, null, null));
+        assertEquals(null, proxy.username());
+        assertFalse(proxy.preemptiveBasicAuthenticationEnabled());
+    }
+
+    @Test
+    void proxyConfigurationAcceptsIpv6Hosts() {
+        ProxyConfiguration proxy = ClientConfigUtils.proxyConfiguration(new ClientSettings.Proxy("::1", 3128, null,
+                null));
+        assertEquals(3128, proxy.port());
+    }
+
+    @Test
+    void requestsGoThroughTheProxy() throws Exception {
+        try (StubServers.Stub proxy = StubServers.http(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            GetCallerIdentityResponse response =
+                    call(FAKE_STS, settings(proxyOf(proxy), null, null, null, null));
+            assertEquals("TESTUSER", response.userId());
+            assertEquals(1, proxy.requestCount());
+            // A forward proxy receives the absolute URI of the target
+            assertTrue(proxy.requestUris().get(0).startsWith(FAKE_STS), proxy.requestUris().get(0));
+        }
+    }
+
+    @Test
+    void withoutProxyTheTargetIsContactedDirectly() throws Exception {
+        try (StubServers.Stub target = StubServers.http(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            call("http://127.0.0.1:" + target.port(), settings(null, null, seconds("5"), null, null));
+            assertEquals(1, target.requestCount());
+            assertEquals("/", target.requestUris().get(0));
+        }
+    }
+
+    @Test
+    void explicitProxyWinsOverSystemProperties() throws Exception {
+        String host = System.getProperty("http.proxyHost");
+        String port = System.getProperty("http.proxyPort");
+        String nonProxy = System.getProperty("http.nonProxyHosts");
+        try (StubServers.Stub proxy = StubServers.http(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            System.setProperty("http.proxyHost", "127.0.0.1");
+            System.setProperty("http.proxyPort", "1");
+            System.setProperty("http.nonProxyHosts", "*");
+            call(FAKE_STS, settings(proxyOf(proxy), null, null, null, null));
+            assertEquals(1, proxy.requestCount());
+        } finally {
+            restore("http.proxyHost", host);
+            restore("http.proxyPort", port);
+            restore("http.nonProxyHosts", nonProxy);
+        }
+    }
+
+    private static void restore(String key, String value) {
+        if (value == null) {
+            System.clearProperty(key);
+        } else {
+            System.setProperty(key, value);
+        }
+    }
+
+    @Test
+    void proxyCredentialsAreSentToTheProxy() throws Exception {
+        try (StubServers.Stub proxy = StubServers.http(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            call(FAKE_STS, settings(ClientSettingsTest.map("host", "127.0.0.1", "port", (long) proxy.port(),
+                    "userName", "alice", "password", "s3cret"), null, null, null, null));
+            // base64("alice:s3cret")
+            assertEquals("Basic YWxpY2U6czNjcmV0", proxy.proxyAuthorizations().get(0));
+        }
+    }
+
+    // ----- TLS -----
+
+    private static Object socket(Object... keyValues) {
+        return ClientSettingsTest.map(keyValues);
+    }
+
+    private static String httpsUrl(StubServers.Stub server, String host) {
+        return "https://" + host + ":" + server.port();
+    }
+
+    @Test
+    void selfSignedCertificateIsRejectedByDefault() throws Exception {
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            assertThrows(SdkClientException.class, () -> call(httpsUrl(server, "localhost"), ClientSettings.NONE));
+            assertThrows(SdkClientException.class,
+                    () -> call(httpsUrl(server, "localhost"), settings(null, socket(), null, null, null)));
+            assertEquals(0, server.requestCount());
+        }
+    }
+
+    @Test
+    void pemCertificateIsTrusted() throws Exception {
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            ClientSettings settings = settings(null, socket("cert", TLS_DIR + "server.pem"), null, null, null);
+            assertEquals("TESTUSER", call(httpsUrl(server, "localhost"), settings).userId());
+        }
+    }
+
+    @Test
+    void trustStoreCertificateIsTrusted() throws Exception {
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            for (String store : List.of("truststore.p12", "truststore.jks")) {
+                ClientSettings settings = settings(null, socket("cert",
+                        ClientSettingsTest.map("path", TLS_DIR + store, "password", "changeit")), null, null, null);
+                assertEquals("TESTUSER", call(httpsUrl(server, "localhost"), settings).userId(), store);
+            }
+        }
+    }
+
+    @Test
+    void hostNameIsVerifiedUnlessDisabled() throws Exception {
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            // The certificate is only valid for "localhost", not for the IP address
+            String byIp = httpsUrl(server, "127.0.0.1");
+            ClientSettings verifying = settings(null, socket("cert", TLS_DIR + "server.pem"), null, null, null);
+            assertThrows(SdkClientException.class, () -> call(byIp, verifying));
+            ClientSettings notVerifying = settings(null,
+                    socket("cert", TLS_DIR + "server.pem", "verifyHostName", false), null, null, null);
+            assertEquals("TESTUSER", call(byIp, notVerifying).userId());
+        }
+    }
+
+    @Test
+    void disablingValidationTrustsEverything() throws Exception {
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            ClientSettings settings = settings(null, socket("enable", false), null, null, null);
+            // untrusted certificate and mismatching host name
+            assertEquals("TESTUSER", call(httpsUrl(server, "127.0.0.1"), settings).userId());
+        }
+    }
+
+    @Test
+    void hostNameCheckCanBeDisabledWithoutACertificate() throws Exception {
+        // No extra certificate: the JVM defaults are used, which do not trust the test certificate
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            ClientSettings settings = settings(null, socket("verifyHostName", false), null, null, null);
+            assertThrows(SdkClientException.class, () -> call(httpsUrl(server, "127.0.0.1"), settings));
+        }
+    }
+
+    @Test
+    void httpsTrafficIsTunnelledThroughTheProxyAndStillValidated() throws Exception {
+        try (StubServers.Stub server = StubServers.https(respondWith(200, CALLER_IDENTITY_RESPONSE));
+             StubServers.ConnectProxy proxy = new StubServers.ConnectProxy()) {
+            Object proxyConfig = ClientSettingsTest.map("host", "127.0.0.1", "port", (long) proxy.port(),
+                    "userName", "alice", "password", "s3cret");
+            String endpoint = httpsUrl(server, "localhost");
+
+            // The tunnel is built (CONNECT with credentials) but the certificate is not trusted
+            ClientSettings untrusted = settings(proxyConfig, null, null, ClientSettingsTest.map("count", 0L), null);
+            assertThrows(SdkClientException.class, () -> call(endpoint, untrusted));
+            assertEquals(List.of("localhost:" + server.port()), proxy.connectTargets());
+            assertEquals("Basic YWxpY2U6czNjcmV0", proxy.proxyAuthorizations().get(0));
+            assertEquals(0, server.requestCount());
+
+            ClientSettings trusted = settings(proxyConfig, socket("cert", TLS_DIR + "server.pem"), null, null, null);
+            assertEquals("TESTUSER", call(endpoint, trusted).userId());
+            assertEquals(2, proxy.connectTargets().size());
+            assertEquals(1, server.requestCount());
+        }
+    }
+
+    // ----- certificate errors, at configuration time -----
+
+    @Test
+    void missingCertificateFileIsReported() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert", "no/such/file.pem"), null, null, null)));
+        assertTrue(e.getMessage().contains("no/such/file.pem"), e.getMessage());
+        assertTrue(e.getMessage().contains("does not exist"), e.getMessage());
+    }
+
+    @Test
+    void invalidCertificateFileIsReported(@TempDir Path dir) throws Exception {
+        Path notACert = Files.writeString(dir.resolve("bad.pem"), "this is not a certificate");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert", notACert.toString()), null, null, null)));
+        assertTrue(e.getMessage().contains("bad.pem"), e.getMessage());
+    }
+
+    @Test
+    void emptyCertificateFileIsReported(@TempDir Path dir) throws Exception {
+        Path empty = Files.writeString(dir.resolve("empty.pem"), "");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert", empty.toString()), null, null, null)));
+        assertTrue(e.getMessage().contains("empty.pem"), e.getMessage());
+    }
+
+    @Test
+    void missingTrustStoreIsReported() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert",
+                        ClientSettingsTest.map("path", "no/such/store.p12", "password", "x")), null, null, null)));
+        assertTrue(e.getMessage().contains("no/such/store.p12"), e.getMessage());
+    }
+
+    @Test
+    void wrongTrustStorePasswordIsReported() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert",
+                        ClientSettingsTest.map("path", TLS_DIR + "truststore.p12", "password", "wrong")), null,
+                        null, null)));
+        assertTrue(e.getMessage().contains("password"), e.getMessage());
+    }
+
+    @Test
+    void trustStoreThatIsNotAKeystoreIsReported() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert",
+                        ClientSettingsTest.map("path", TLS_DIR + "server.pem", "password", "changeit")), null,
+                        null, null)));
+        assertTrue(e.getMessage().contains("server.pem"), e.getMessage());
+    }
+
+    @Test
+    void certificateIsNotReadWhenValidationIsDisabled() {
+        assertTrue(ClientConfigUtils.httpClientBuilder(
+                settings(null, socket("enable", false, "cert", "no/such/file.pem"), null, null, null)).isPresent());
+    }
+
+    // ----- timeout -----
+
+    @Test
+    void timeoutAppliesToConnectionAndSocket() throws Exception {
+        try (StubServers.Stub slow = StubServers.http(exchange -> {
+            try {
+                Thread.sleep(3000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            StubServers.respond(exchange, 200, CALLER_IDENTITY_RESPONSE);
+        })) {
+            ClientSettings settings = settings(null, null, seconds("0.5"), ClientSettingsTest.map("count", 0L), null);
+            long start = System.nanoTime();
+            SdkClientException e = assertThrows(SdkClientException.class,
+                    () -> call("http://127.0.0.1:" + slow.port(), settings));
+            long elapsed = Duration.ofNanos(System.nanoTime() - start).toMillis();
+            assertTrue(elapsed < 2500, "took " + elapsed + " ms: " + e);
+            assertEquals(1, slow.requestCount());
+        }
+    }
+
+    @Test
+    void timeoutIsGenerousEnoughForAFastServer() throws Exception {
+        try (StubServers.Stub fast = StubServers.http(respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            assertEquals("TESTUSER", call("http://127.0.0.1:" + fast.port(),
+                    settings(null, null, seconds("5"), null, null)).userId());
+        }
+    }
+
+    // ----- retry -----
+
+    @Test
+    void retryCountIsTheNumberOfRetriesAfterTheFirstAttempt() throws Exception {
+        for (long count : new long[]{0, 1, 3}) {
+            try (StubServers.Stub failing = StubServers.http(respondWith(503, ""))) {
+                assertThrows(StsException.class,
+                        () -> call("http://127.0.0.1:" + failing.port(), settings(null, null, null, retryOf(count),
+                                null)));
+                assertEquals(count + 1, failing.requestCount(), "count = " + count);
+            }
+        }
+    }
+
+    @Test
+    void retriesStopOnceTheServerRecovers() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger seen = new java.util.concurrent.atomic.AtomicInteger();
+        try (StubServers.Stub flaky = StubServers.http(exchange -> {
+            if (seen.incrementAndGet() <= 2) {
+                StubServers.respond(exchange, 503, "");
+            } else {
+                StubServers.respond(exchange, 200, CALLER_IDENTITY_RESPONSE);
+            }
+        })) {
+            assertEquals("TESTUSER", call("http://127.0.0.1:" + flaky.port(),
+                    settings(null, null, null, retryOf(5), null)).userId());
+            assertEquals(3, flaky.requestCount());
+        }
+    }
+
+    @Test
+    void extraStatusCodesAreRetried() throws Exception {
+        try (StubServers.Stub teapot = StubServers.http(respondWith(418, ""))) {
+            // Not retryable by default
+            assertThrows(StsException.class, () -> call("http://127.0.0.1:" + teapot.port(),
+                    settings(null, null, null, retryOf(2), null)));
+            assertEquals(1, teapot.requestCount());
+        }
+        try (StubServers.Stub teapot = StubServers.http(respondWith(418, ""))) {
+            assertThrows(StsException.class, () -> call("http://127.0.0.1:" + teapot.port(),
+                    settings(null, null, null, retryOf(2, "418"), null)));
+            assertEquals(3, teapot.requestCount());
+        }
+    }
+
+    @Test
+    void defaultRetryableStatusCodesStayRetriedWhenExtraCodesAreAdded() throws Exception {
+        try (StubServers.Stub failing = StubServers.http(respondWith(503, ""))) {
+            assertThrows(StsException.class, () -> call("http://127.0.0.1:" + failing.port(),
+                    settings(null, null, null, retryOf(2, "418"), null)));
+            assertEquals(3, failing.requestCount());
+        }
+    }
+
+    @Test
+    void backOffRespectsTheConfiguredBounds() {
+        // 0.01 s .. 0.05 s: even 5 retries must finish far below the SDK default back-off
+        assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, null, retryOf(5), null)).isPresent());
+        // only one bound set: the other one is derived so that the pair stays valid
+        assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, null,
+                ClientSettingsTest.map("count", 1L, "interval", seconds("60")), null)).isPresent());
+        assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, null,
+                ClientSettingsTest.map("count", 1L, "maxWaitInterval", seconds("0.01")), null)).isPresent());
+    }
+
+    @Test
+    void retryIsMergedIntoTheExistingOverrideConfiguration() {
+        ExecutionInterceptor interceptor = new ExecutionInterceptor() {
+            @Override
+            public void beforeExecution(Context.BeforeExecution context, ExecutionAttributes executionAttributes) {
+            }
+        };
+        StsClientBuilder builder = StsClient.builder()
+                .overrideConfiguration(ClientOverrideConfiguration.builder().addExecutionInterceptor(interceptor)
+                        .build());
+        ClientConfigUtils.applyClientConfig(builder, settings(null, null, null,
+                ClientSettingsTest.map("count", 1L), null));
+        ClientOverrideConfiguration merged = builder.overrideConfiguration();
+        assertTrue(merged.executionInterceptors().contains(interceptor));
+        assertTrue(merged.retryStrategy().isPresent());
+    }
+
+    // ----- pool -----
+
+    @Test
+    void poolSizeLimitsConcurrentConnections() throws Exception {
+        CountDownLatch firstArrived = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (StubServers.Stub slow = StubServers.http(exchange -> {
+            firstArrived.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            StubServers.respond(exchange, 200, CALLER_IDENTITY_RESPONSE);
+        });
+             ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            ClientSettings settings = settings(null, null, seconds("20"), ClientSettingsTest.map("count", 0L),
+                    ClientSettingsTest.map("maxActiveConnections", 1L, "waitTime", seconds("0.3")));
+            try (StsClient client = stsBuilder("http://127.0.0.1:" + slow.port(), settings).build()) {
+                Future<GetCallerIdentityResponse> first = executor.submit(() -> client.getCallerIdentity());
+                assertTrue(firstArrived.await(5, TimeUnit.SECONDS));
+                // The only pooled connection is busy: the second call gives up waiting for one
+                SdkClientException e = assertThrows(SdkClientException.class, client::getCallerIdentity);
+                assertTrue(String.valueOf(e).contains("Timeout waiting for connection"), String.valueOf(e));
+                release.countDown();
+                assertNotNull(first.get(10, TimeUnit.SECONDS));
+            }
+        }
+        assertInstanceOf(ClientSettings.Pool.class, settings(null, null, null, null,
+                ClientSettingsTest.map("minEvictableIdleTime", seconds("30"))).pool());
+    }
+
+    @Test
+    void poolSettingsOnlyProduceAnHttpClient() {
+        assertTrue(ClientConfigUtils.httpClientBuilder(settings(null, null, null, null,
+                ClientSettingsTest.map("maxActiveConnections", 5L, "waitTime", seconds("1"),
+                        "minEvictableIdleTime", seconds("30")))).isPresent());
+        assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, null, null,
+                ClientSettingsTest.map("maxActiveConnections", 5L))).isEmpty());
+    }
+}

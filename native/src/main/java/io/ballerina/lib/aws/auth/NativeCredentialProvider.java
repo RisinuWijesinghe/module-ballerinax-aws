@@ -20,6 +20,7 @@ package io.ballerina.lib.aws.auth;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.ballerina.lib.aws.ClientSettings;
 import io.ballerina.runtime.api.creators.ValueCreator;
 import io.ballerina.runtime.api.utils.StringUtils;
 import io.ballerina.runtime.api.values.BMap;
@@ -49,10 +50,12 @@ public final class NativeCredentialProvider {
      * Builds the AWS credentials provider for the given configuration and
      * attaches it to the Ballerina object as native data.
      */
-    public static Object initProvider(BObject bProvider, Object bConfig) {
+    public static Object initProvider(BObject bProvider, Object bConfig, Object bProxy, Object bSecureSocket,
+                                      Object bTimeout, Object bRetry, Object bPool) {
         bProvider.addNativeData(NATIVE_PROVIDER_CLOSED, new AtomicBoolean(false));
         try {
-            AwsCredentialsProvider provider = ProviderFactory.buildProvider(bConfig);
+            AwsCredentialsProvider provider = ProviderFactory.buildProvider(bConfig,
+                    ClientSettings.of(bProxy, bSecureSocket, bTimeout, bRetry, bPool));
             bProvider.addNativeData(NATIVE_PROVIDER, provider);
             return null;
         } catch (Exception e) {
