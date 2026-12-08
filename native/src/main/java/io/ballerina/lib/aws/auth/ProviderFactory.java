@@ -122,9 +122,8 @@ public final class ProviderFactory {
      */
     public static AwsCredentialsProvider buildProvider(Object bConfig, ClientSettings settings) {
         ClientSettings effective = settings == null ? ClientSettings.NONE : settings;
-        // Read the certificates once up front so that a bad file fails here, even for a credential
-        // source that never builds an HTTP client; each client then builds its own.
-        ClientConfigUtils.httpClientBuilder(effective);
+        // Fail here on a bad certificate file, even for a credential source that never builds an HTTP client.
+        ClientConfigUtils.validate(effective);
         return buildProvider(bConfig, Collections.newSetFromMap(new IdentityHashMap<>()), effective);
     }
 

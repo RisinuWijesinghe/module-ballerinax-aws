@@ -190,6 +190,14 @@ class ClientSettingsTest {
     }
 
     @Test
+    void nonPositiveTimeoutMessageShowsDecimalSeconds() {
+        assertEquals("Invalid timeout: must be greater than zero, but was 0 seconds",
+                invalid(null, null, decimal("0"), null, null).getMessage());
+        assertEquals("Invalid timeout: must be greater than zero, but was -1.5 seconds",
+                invalid(null, null, decimal("-1.5"), null, null).getMessage());
+    }
+
+    @Test
     void rejectsInvalidRetry() {
         assertTrue(invalid(null, null, null, map("count", -1L), null).getMessage().contains("'count'"));
         assertTrue(invalid(null, null, null, map("count", 1L, "interval", decimal("-1")), null).getMessage()

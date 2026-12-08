@@ -102,6 +102,25 @@ public final class ClientConfigUtils {
     }
 
     /**
+     * Checks the settings that can fail at load time, without building a client: reads the additional
+     * certificate file or trust store so that a bad one is reported early.
+     *
+     * @param settings the client settings
+     * @throws IllegalArgumentException if a certificate file or trust store cannot be read or parsed
+     */
+    public static void validate(ClientSettings settings) {
+        if (settings == null || settings.secureSocket() == null || !settings.secureSocket().enable()) {
+            return;
+        }
+        ClientSettings.SecureSocket secureSocket = settings.secureSocket();
+        if (secureSocket.certFile() != null) {
+            loadPem(secureSocket.certFile());
+        } else if (secureSocket.trustStoreFile() != null) {
+            loadTrustStore(secureSocket.trustStoreFile(), secureSocket.trustStorePassword());
+        }
+    }
+
+    /**
      * Creates the Apache HTTP client builder for the proxy, TLS, timeout and pool settings.
      *
      * @param settings the client settings
@@ -142,7 +161,8 @@ public final class ClientConfigUtils {
     /**
      * Builds the SDK retry strategy: the standard strategy with {@code count + 1} attempts, exponential back-off
      * from {@code interval} up to {@code maxWaitInterval}, and the configured status codes retried in addition
-     * to the SDK's own retryable errors.
+     * to the SDK's own retryable errors. The status codes apply to HTTP error responses from the service;
+     * connection-level failures follow the SDK's default retry conditions.
      * <p>
      * The wait before retry n is random, between half and the full value of {@code interval x 2^(n-1)}
      * (half jitter), capped at {@code maxWaitInterval}. The same back-off is used for throttling errors (such as

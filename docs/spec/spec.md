@@ -348,7 +348,7 @@ When set, the proxy is used for every request of the client, and the `HTTP_PROXY
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified. **For local development and testing only** |
-| `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them |
+| `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM (or DER) certificate file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them |
 | `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request |
 
 #### `timeout`
@@ -362,7 +362,7 @@ A `decimal` number of seconds, applied as the connection timeout and the socket 
 | `count` | `int` | — | Number of retries after the first attempt (maximum attempts = `count + 1`); `0` disables retries |
 | `interval` | `decimal?` | 0.1 s (when `maxWaitInterval` is set) | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Also applies to throttling errors such as S3 `SlowDown`. A value above 60 s without `maxWaitInterval` raises the cap to that value |
 | `maxWaitInterval` | `decimal?` | 60 s (when `interval` is set) | Upper limit of the back-off in seconds |
-| `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default |
+| `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default. They apply to HTTP error responses from the service; connection-level failures follow the SDK's default retry conditions |
 
 The back-off settings apply only when `interval` or `maxWaitInterval` is set; with only `count` the AWS SDK's default back-off is used.
 

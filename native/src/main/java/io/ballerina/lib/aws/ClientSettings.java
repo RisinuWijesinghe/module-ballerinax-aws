@@ -98,7 +98,8 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
      * TLS settings. At most one of {@code certFile} and {@code trustStoreFile} is set.
      *
      * @param enable             {@code false} trusts every certificate and skips host name verification
-     * @param certFile           path of a PEM file with additional trusted certificates, or {@code null}
+     * @param certFile           path of a PEM (or DER) certificate file with additional trusted certificates, or
+     *                           {@code null}
      * @param trustStoreFile     path of an additional PKCS12 or JKS trust store, or {@code null}
      * @param trustStorePassword the trust store password, or {@code null}
      * @param verifyHostName     {@code false} skips host name verification
@@ -296,7 +297,8 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
     private static void requirePositive(String field, Duration value) {
         if (value != null && (value.isNegative() || value.isZero())) {
             throw new IllegalArgumentException("Invalid " + field + ": must be greater than zero, but was "
-                    + value.toMillis() / 1000.0 + " seconds");
+                    + BigDecimal.valueOf(value.getSeconds()).add(BigDecimal.valueOf(value.getNano(), 9))
+                            .stripTrailingZeros().toPlainString() + " seconds");
         }
     }
 }

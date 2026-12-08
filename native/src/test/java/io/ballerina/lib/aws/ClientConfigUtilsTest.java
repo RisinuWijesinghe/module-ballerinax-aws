@@ -609,4 +609,37 @@ class ClientConfigUtilsTest {
         assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, null, null,
                 ClientSettingsTest.map("maxActiveConnections", 5L))).isEmpty());
     }
+
+    @Test
+    void validateAcceptsNullAndDisabledSettings(@TempDir Path dir) throws Exception {
+        ClientConfigUtils.validate(null);
+        ClientConfigUtils.validate(ClientSettings.NONE);
+        Path notACert = Files.writeString(dir.resolve("bad.pem"), "this is not a certificate");
+        ClientConfigUtils.validate(new ClientSettings(null,
+                new ClientSettings.SecureSocket(false, notACert.toString(), null, null, true), null, null, null));
+    }
+
+    @Test
+    void validateRejectsBadCertificateFile(@TempDir Path dir) throws Exception {
+        Path notACert = Files.writeString(dir.resolve("bad.pem"), "this is not a certificate");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils.validate(
+                new ClientSettings(null, new ClientSettings.SecureSocket(true, notACert.toString(), null, null, true),
+                        null, null, null)));
+        assertTrue(e.getMessage().contains("bad.pem"), e.getMessage());
+    }
+
+    @Test
+    void validateRejectsBadTrustStore(@TempDir Path dir) throws Exception {
+        IllegalArgumentException missing = assertThrows(IllegalArgumentException.class,
+                () -> ClientConfigUtils.validate(new ClientSettings(null,
+                        new ClientSettings.SecureSocket(true, null, "no/such/store.p12", "x", true),
+                        null, null, null)));
+        assertTrue(missing.getMessage().contains("no/such/store.p12"), missing.getMessage());
+        Path corrupt = Files.writeString(dir.resolve("corrupt.p12"), "not a trust store");
+        IllegalArgumentException bad = assertThrows(IllegalArgumentException.class,
+                () -> ClientConfigUtils.validate(new ClientSettings(null,
+                        new ClientSettings.SecureSocket(true, null, corrupt.toString(), "x", true),
+                        null, null, null)));
+        assertTrue(bad.getMessage().contains("corrupt.p12"), bad.getMessage());
+    }
 }

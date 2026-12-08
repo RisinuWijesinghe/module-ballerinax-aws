@@ -105,8 +105,8 @@ public type ClientSecureSocket record {|
     # Enable certificate validation. When `false`, every server certificate is trusted and the
     # host name is not verified. Use this only for local development and testing
     boolean enable = true;
-    # Additional trusted certificates: either the path to a PEM file holding one or more
-    # CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`
+    # Additional trusted certificates: either the path to a PEM (or DER) certificate file
+    # holding one or more CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`
     crypto:TrustStore|string cert?;
     # Verify that the server certificate matches the host name of the request
     boolean verifyHostName = true;
@@ -126,7 +126,8 @@ public type RetryConfig record {|
     # Upper limit of the wait between two attempts, in seconds. Defaults to 60 s when `interval` is set. If neither
     # is set, the AWS SDK's default back-off applies
     decimal maxWaitInterval?;
-    # HTTP status codes to retry in addition to the ones the SDK retries by default
+    # HTTP status codes to retry in addition to the ones the SDK retries by default. They apply to HTTP error
+    # responses from the service; connection-level failures follow the SDK's default retry conditions
     int[] statusCodes?;
 |};
 
