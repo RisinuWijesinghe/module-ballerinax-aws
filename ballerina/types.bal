@@ -119,9 +119,12 @@ public type RetryConfig record {|
     int count;
     # Base wait between attempts, in seconds. The wait before retry n is random, between half and the full value of
     # `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. It also applies to
-    # throttling errors. Defaults to 0.1 s
+    # throttling errors. Defaults to 0.1 s when `maxWaitInterval` is set. If neither `interval` nor `maxWaitInterval`
+    # is set, the AWS SDK's default back-off applies. An `interval` above 60 s without `maxWaitInterval` raises the
+    # cap to that interval
     decimal interval?;
-    # Upper limit of the wait between two attempts, in seconds. Defaults to 60 s
+    # Upper limit of the wait between two attempts, in seconds. Defaults to 60 s when `interval` is set. If neither
+    # is set, the AWS SDK's default back-off applies
     decimal maxWaitInterval?;
     # HTTP status codes to retry in addition to the ones the SDK retries by default
     int[] statusCodes?;

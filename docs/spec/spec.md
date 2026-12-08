@@ -360,9 +360,11 @@ A `decimal` number of seconds, applied as the connection timeout and the socket 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `count` | `int` | — | Number of retries after the first attempt (maximum attempts = `count + 1`); `0` disables retries |
-| `interval` | `decimal?` | 0.1 s | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Also applies to throttling errors such as S3 `SlowDown` |
-| `maxWaitInterval` | `decimal?` | 60 s | Upper limit of the back-off in seconds |
+| `interval` | `decimal?` | 0.1 s (when `maxWaitInterval` is set) | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Also applies to throttling errors such as S3 `SlowDown`. A value above 60 s without `maxWaitInterval` raises the cap to that value |
+| `maxWaitInterval` | `decimal?` | 60 s (when `interval` is set) | Upper limit of the back-off in seconds |
 | `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default |
+
+The back-off settings apply only when `interval` or `maxWaitInterval` is set; with only `count` the AWS SDK's default back-off is used.
 
 Retrying can duplicate the effect of operations that are not idempotent (for example sending a message to a standard queue).
 

@@ -519,6 +519,29 @@ class ClientConfigUtilsTest {
     }
 
     @Test
+    void countAloneLeavesTheSdkBackOffUntouched() {
+        boolean sawBelowHalfOfBase = false;
+        for (int run = 0; run < 40; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 3L), null)).orElseThrow();
+            // the SDK default is full jitter (0..100 ms for the first retry); half jitter would be >= 50 ms
+            long first = waits(strategy, serviceError(503, "ServiceUnavailable"), 1).get(0).toMillis();
+            assertTrue(first <= 100);
+            sawBelowHalfOfBase |= first < 50;
+        }
+        assertTrue(sawBelowHalfOfBase, "count alone must keep the SDK full-jitter back-off");
+    }
+
+    @Test
+    void maxWaitIntervalAloneUsesTheDefaultBaseWithHalfJitter() {
+        for (int run = 0; run < 30; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 7L, "maxWaitInterval", seconds("2")), null)).orElseThrow();
+            assertHalfJitter(waits(strategy, serviceError(503, "ServiceUnavailable"), 7), 100, 2000);
+        }
+    }
+
+    @Test
     void backOffRespectsTheConfiguredBounds() {
         // 0.01 s .. 0.05 s: even 5 retries must finish far below the SDK default back-off
         assertTrue(ClientConfigUtils.retryStrategy(settings(null, null, null, retryOf(5), null)).isPresent());
