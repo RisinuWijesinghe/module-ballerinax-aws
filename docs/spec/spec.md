@@ -360,8 +360,8 @@ A `decimal` number of seconds, applied as the connection timeout and the socket 
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `count` | `int` | — | Number of retries after the first attempt (maximum attempts = `count + 1`); `0` disables retries |
-| `interval` | `decimal?` | SDK default (0.1 s) | Initial back-off in seconds; the wait doubles on every retry (exponential back-off) |
-| `maxWaitInterval` | `decimal?` | SDK default (20 s) | Upper limit of the back-off in seconds |
+| `interval` | `decimal?` | 0.1 s | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Also applies to throttling errors such as S3 `SlowDown` |
+| `maxWaitInterval` | `decimal?` | 60 s | Upper limit of the back-off in seconds |
 | `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default |
 
 Retrying can duplicate the effect of operations that are not idempotent (for example sending a message to a standard queue).

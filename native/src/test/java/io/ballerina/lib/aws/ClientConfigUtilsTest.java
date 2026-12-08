@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.interceptor.Context;
@@ -29,6 +31,10 @@ import software.amazon.awssdk.core.interceptor.ExecutionAttributes;
 import software.amazon.awssdk.core.interceptor.ExecutionInterceptor;
 import software.amazon.awssdk.http.apache.ProxyConfiguration;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.retries.api.AcquireInitialTokenRequest;
+import software.amazon.awssdk.retries.api.RefreshRetryTokenRequest;
+import software.amazon.awssdk.retries.api.RetryStrategy;
+import software.amazon.awssdk.retries.api.RetryToken;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.StsClientBuilder;
 import software.amazon.awssdk.services.sts.model.GetCallerIdentityResponse;
@@ -38,6 +44,7 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -446,6 +453,69 @@ class ClientConfigUtilsTest {
                     settings(null, null, null, retryOf(2, "418"), null)));
             assertEquals(3, failing.requestCount());
         }
+    }
+
+    private static AwsServiceException serviceError(int status, String code) {
+        return AwsServiceException.builder().statusCode(status)
+                .awsErrorDetails(AwsErrorDetails.builder().errorCode(code).build()).build();
+    }
+
+    /** The waits the strategy asks for before retries 1..n when every attempt fails with the given error. */
+    private static List<Duration> waits(RetryStrategy strategy, AwsServiceException error, int retries) {
+        List<Duration> waits = new ArrayList<>();
+        RetryToken token = strategy.acquireInitialToken(AcquireInitialTokenRequest.create("test")).token();
+        for (int i = 0; i < retries; i++) {
+            var refreshed = strategy.refreshRetryToken(
+                    RefreshRetryTokenRequest.builder().token(token).failure(error).build());
+            waits.add(refreshed.delay());
+            token = refreshed.token();
+        }
+        return waits;
+    }
+
+    private static void assertHalfJitter(List<Duration> waits, double intervalMs, double capMs) {
+        for (int n = 1; n <= waits.size(); n++) {
+            double full = Math.min(intervalMs * Math.pow(2, n - 1), capMs);
+            long ms = waits.get(n - 1).toMillis();
+            assertTrue(ms >= Math.floor(full / 2) - 1 && ms <= full + 1,
+                    "retry " + n + " waited " + ms + " ms, expected within [" + full / 2 + ", " + full + "]");
+        }
+    }
+
+    @Test
+    void backOffUsesHalfJitterWithinHalfAndFullOfTheExponentialValue() {
+        boolean sawLessThanFull = false;
+        for (int run = 0; run < 30; run++) {
+            // a fresh strategy per run: the retry quota (circuit breaker) is shared by all calls of one strategy
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 6L, "interval", seconds("1"), "maxWaitInterval", seconds("10")),
+                    null)).orElseThrow();
+            List<Duration> waits = waits(strategy, serviceError(503, "ServiceUnavailable"), 6);
+            assertHalfJitter(waits, 1000, 10_000);
+            sawLessThanFull |= waits.get(0).toMillis() < 1000;
+        }
+        assertTrue(sawLessThanFull, "the first wait must be randomized, not always the full interval");
+    }
+
+    @Test
+    void throttlingErrorsUseTheSameBackOff() {
+        for (int run = 0; run < 30; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 5L, "interval", seconds("1"), "maxWaitInterval", seconds("4")),
+                    null)).orElseThrow();
+            // the SDK default for throttling would wait up to 1 s x 2^n with full jitter: not within [0.5, 1] s
+            assertHalfJitter(waits(strategy, serviceError(400, "Throttling"), 5), 1000, 4000);
+        }
+    }
+
+    @Test
+    void maxWaitIntervalDefaultsTo60SecondsWhenOnlyIntervalIsSet() {
+        RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                ClientSettingsTest.map("count", 8L, "interval", seconds("10")), null)).orElseThrow();
+        List<Duration> waits = waits(strategy, serviceError(503, "ServiceUnavailable"), 8);
+        // 10, 20, 40, then capped at 60 (the SDK default cap would be 20 s)
+        assertHalfJitter(waits, 10_000, 60_000);
+        assertTrue(waits.get(7).toMillis() >= 30_000);
     }
 
     @Test

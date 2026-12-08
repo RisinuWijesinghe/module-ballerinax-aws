@@ -73,7 +73,7 @@ import javax.net.ssl.X509TrustManager;
 public final class ClientConfigUtils {
 
     private static final Duration DEFAULT_BASE_DELAY = Duration.ofMillis(100);
-    private static final Duration DEFAULT_MAX_BACKOFF = Duration.ofSeconds(20);
+    private static final Duration DEFAULT_MAX_BACKOFF = Duration.ofSeconds(60);
 
     private ClientConfigUtils() {
     }
@@ -143,6 +143,11 @@ public final class ClientConfigUtils {
      * Builds the SDK retry strategy: the standard strategy with {@code count + 1} attempts, exponential back-off
      * from {@code interval} up to {@code maxWaitInterval}, and the configured status codes retried in addition
      * to the SDK's own retryable errors.
+     * <p>
+     * The wait before retry n is random, between half and the full value of {@code interval x 2^(n-1)}
+     * (half jitter), capped at {@code maxWaitInterval}. The same back-off is used for throttling errors (such as
+     * S3 {@code SlowDown}). The defaults are 0.1 s and 60 s; when neither is set the SDK defaults stay untouched.
+     * A lone {@code interval} above 60 s raises the cap to that interval.
      *
      * @param settings the client settings
      * @return the strategy, or empty when no retry setting is set
@@ -159,7 +164,9 @@ public final class ClientConfigUtils {
                     : min(DEFAULT_BASE_DELAY, retry.maxWaitInterval());
             Duration max = retry.maxWaitInterval() != null ? retry.maxWaitInterval()
                     : max(DEFAULT_MAX_BACKOFF, retry.interval());
-            strategy.backoffStrategy(BackoffStrategy.exponentialDelay(base, max));
+            BackoffStrategy backoff = BackoffStrategy.exponentialDelayHalfJitter(base, max);
+            strategy.backoffStrategy(backoff);
+            strategy.throttlingBackoffStrategy(backoff);
         }
         if (!retry.statusCodes().isEmpty()) {
             Set<Integer> codes = Set.copyOf(retry.statusCodes());

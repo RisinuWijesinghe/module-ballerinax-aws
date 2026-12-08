@@ -117,10 +117,11 @@ public type ClientSecureSocket record {|
 public type RetryConfig record {|
     # Number of retries after the first attempt. `0` disables retries
     int count;
-    # Initial wait before the first retry, in seconds. The wait doubles on every further retry
-    # (exponential back-off). The SDK default (0.1 s) applies when not set
+    # Base wait between attempts, in seconds. The wait before retry n is random, between half and the full value of
+    # `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. It also applies to
+    # throttling errors. Defaults to 0.1 s
     decimal interval?;
-    # Upper limit of the wait between two attempts, in seconds. The SDK default (20 s) applies when not set
+    # Upper limit of the wait between two attempts, in seconds. Defaults to 60 s
     decimal maxWaitInterval?;
     # HTTP status codes to retry in addition to the ones the SDK retries by default
     int[] statusCodes?;
