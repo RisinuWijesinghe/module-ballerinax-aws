@@ -97,7 +97,7 @@ public type ProxyConfig record {|
     int port;
     # User name for proxy authentication
     string userName?;
-    # Password for proxy authentication
+    # Password for proxy authentication. It requires `userName`
     string password?;
 |};
 
@@ -109,7 +109,9 @@ public type ClientSecureSocket record {|
     # host name is not verified. Use this only for local development and testing
     boolean enable = true;
     # Additional trusted certificates: either the path to a PEM (or DER) certificate file
-    # holding one or more CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`
+    # holding one or more CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`.
+    # A trust store must contain at least one certificate; a PKCS12 file created with
+    # `openssl pkcs12 -export -nokeys` is read as empty by Java, so use a PEM file or `keytool -importcert` instead
     crypto:TrustStore|string cert?;
     # Verify that the server certificate matches the host name of the request
     boolean verifyHostName = true;
@@ -118,7 +120,9 @@ public type ClientSecureSocket record {|
 # Retry settings. The AWS SDK already retries transient failures by default; this tunes how many times and how
 # long to wait between the attempts.
 public type RetryConfig record {|
-    # Number of retries after the first attempt. `0` disables retries
+    # Maximum number of retries after the first attempt, from `0` to `100`. `0` disables retries. The AWS SDK's retry
+    # token bucket (500 tokens per client, 5 per retry, refilled by successful calls) can stop the retries earlier,
+    # for example when many calls fail at the same time
     int count;
     # Base wait between attempts, in seconds. The wait before retry n is random, between half and the full value of
     # `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. It also applies to
@@ -138,9 +142,9 @@ public type RetryConfig record {|
 public type PoolConfig record {|
     # Maximum number of concurrent connections
     int maxActiveConnections?;
-    # Maximum time to wait for a free connection from the pool, in seconds
+    # Maximum time to wait for a free connection from the pool, in seconds (at least 0.001)
     decimal waitTime?;
-    # Time after which an idle connection is closed, in seconds
+    # Time after which an idle connection is closed, in seconds (at least 0.001)
     decimal minEvictableIdleTime?;
 |};
 
@@ -152,7 +156,8 @@ public type ClientConfig record {|
     ProxyConfig proxy?;
     # TLS settings of the connection
     ClientSecureSocket secureSocket?;
-    # Connection and socket (read) timeout, in seconds. The AWS SDK defaults apply when it is not set
+    # Connection and socket (read) timeout, in seconds, at least 0.001 (a zero timeout would mean no timeout). The AWS
+    # SDK defaults apply when it is not set
     decimal timeout?;
     # Retry settings
     RetryConfig retryConfig?;

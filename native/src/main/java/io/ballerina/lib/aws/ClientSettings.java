@@ -52,6 +52,13 @@ public final class ClientSettings {
      */
     public static final ClientSettings NONE = new ClientSettings(null, null, null, null, null);
 
+    /**
+     * The largest accepted {@code retryConfig.count}. It is the number of retries a single call can make from a full
+     * SDK retry token bucket (500 tokens, 5 per retry) when there is no other traffic; it is not a hard ceiling,
+     * because the bucket can stop the retries earlier.
+     */
+    static final int MAX_RETRY_COUNT = 100;
+
     private static final BString PROXY = StringUtils.fromString("proxy");
     private static final BString SECURE_SOCKET = StringUtils.fromString("secureSocket");
     private static final BString TIMEOUT = StringUtils.fromString("timeout");
@@ -91,6 +98,16 @@ public final class ClientSettings {
                 throw new IllegalArgumentException(
                         "Invalid proxy configuration: 'port' must be between 1 and 65535, but was " + port);
             }
+            if (password != null && userName == null) {
+                throw new IllegalArgumentException(
+                        "Invalid proxy configuration: 'password' requires 'userName'");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "Proxy[host=" + host + ", port=" + port + ", userName=" + userName + ", password="
+                    + mask(password) + "]";
         }
     }
 
@@ -112,6 +129,12 @@ public final class ClientSettings {
                         "Invalid secureSocket configuration: 'cert' must be a path or a trust store, not both");
             }
         }
+
+        @Override
+        public String toString() {
+            return "SecureSocket[enable=" + enable + ", certFile=" + certFile + ", trustStoreFile=" + trustStoreFile
+                    + ", trustStorePassword=" + mask(trustStorePassword) + ", verifyHostName=" + verifyHostName + "]";
+        }
     }
 
     /**
@@ -124,9 +147,9 @@ public final class ClientSettings {
      */
     record Retry(int count, Duration interval, Duration maxWaitInterval, List<Integer> statusCodes) {
         public Retry {
-            if (count < 0) {
-                throw new IllegalArgumentException(
-                        "Invalid retryConfig: 'count' must not be negative, but was " + count);
+            if (count < 0 || count > MAX_RETRY_COUNT) {
+                throw new IllegalArgumentException("Invalid retryConfig: 'count' must be between 0 and "
+                        + MAX_RETRY_COUNT + ", but was " + count);
             }
             requirePositive("retryConfig.interval", interval);
             requirePositive("retryConfig.maxWaitInterval", maxWaitInterval);
@@ -157,8 +180,8 @@ public final class ClientSettings {
                 throw new IllegalArgumentException("Invalid poolConfig: 'maxActiveConnections' must be positive, "
                         + "but was " + maxActiveConnections);
             }
-            requirePositive("poolConfig.waitTime", waitTime);
-            requirePositive("poolConfig.minEvictableIdleTime", minEvictableIdleTime);
+            requireAtLeastOneMillisecond("poolConfig.waitTime", waitTime);
+            requireAtLeastOneMillisecond("poolConfig.minEvictableIdleTime", minEvictableIdleTime);
         }
     }
 
@@ -169,7 +192,7 @@ public final class ClientSettings {
     private final Pool pool;
 
     ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration timeout, Retry retry, Pool pool) {
-        requirePositive("timeout", timeout);
+        requireAtLeastOneMillisecond("timeout", timeout);
         this.proxy = proxy;
         this.secureSocket = secureSocket;
         this.timeout = timeout;
@@ -233,6 +256,16 @@ public final class ClientSettings {
      */
     boolean hasHttpClientSettings() {
         return proxy != null || secureSocket != null || timeout != null || pool != null;
+    }
+
+    @Override
+    public String toString() {
+        return "ClientSettings[proxy=" + proxy + ", secureSocket=" + secureSocket + ", timeout=" + timeout
+                + ", retry=" + retry + ", pool=" + pool + "]";
+    }
+
+    private static String mask(String secret) {
+        return secret == null ? "null" : "****";
     }
 
     private static Proxy proxy(BMap<BString, Object> b) {
@@ -311,11 +344,26 @@ public final class ClientSettings {
         }
     }
 
+    /**
+     * Rejects durations below one millisecond. The HTTP client reads a timeout of zero as "no timeout"/infinite, so
+     * a sub-millisecond value (which converts to zero) must not get through, and a zero or negative one is invalid.
+     */
+    private static void requireAtLeastOneMillisecond(String field, Duration value) {
+        if (value != null && value.compareTo(Duration.ofMillis(1)) < 0) {
+            throw new IllegalArgumentException("Invalid " + field + ": must be at least 0.001 seconds (1 millisecond),"
+                    + " but was " + toSeconds(value) + " seconds");
+        }
+    }
+
     private static void requirePositive(String field, Duration value) {
         if (value != null && (value.isNegative() || value.isZero())) {
             throw new IllegalArgumentException("Invalid " + field + ": must be greater than zero, but was "
-                    + BigDecimal.valueOf(value.getSeconds()).add(BigDecimal.valueOf(value.getNano(), 9))
-                            .stripTrailingZeros().toPlainString() + " seconds");
+                    + toSeconds(value) + " seconds");
         }
+    }
+
+    private static String toSeconds(Duration value) {
+        return BigDecimal.valueOf(value.getSeconds()).add(BigDecimal.valueOf(value.getNano(), 9))
+                .stripTrailingZeros().toPlainString();
     }
 }

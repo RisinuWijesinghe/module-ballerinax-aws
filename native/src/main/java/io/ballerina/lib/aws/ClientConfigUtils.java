@@ -41,6 +41,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.KeyStoreException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
@@ -49,6 +50,7 @@ import java.security.cert.X509Certificate;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -299,7 +301,9 @@ public final class ClientConfigUtils {
                     + "': the file does not exist");
         }
         try {
-            return KeyStore.getInstance(file.toFile(), password.toCharArray());
+            KeyStore keyStore = KeyStore.getInstance(file.toFile(), password.toCharArray());
+            requireCertificates(keyStore, path);
+            return keyStore;
         } catch (IOException e) {
             // KeyStore reports a wrong password as an IOException caused by an UnrecoverableKeyException
             if (e.getCause() instanceof UnrecoverableKeyException) {
@@ -311,6 +315,28 @@ public final class ClientConfigUtils {
         } catch (GeneralSecurityException e) {
             throw new IllegalArgumentException("Failed to open the trust store '" + path + "': "
                     + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Fails when the user's trust store holds no certificate, which would silently add no trust anchor and surface
+     * later as a confusing handshake failure. Counts the certificate entries and the certificates of key entries.
+     * Java reads a PKCS12 file made with {@code openssl pkcs12 -export -nokeys} as an empty store.
+     */
+    private static void requireCertificates(KeyStore keyStore, String path) throws KeyStoreException {
+        int certificates = 0;
+        for (String alias : Collections.list(keyStore.aliases())) {
+            if (keyStore.isCertificateEntry(alias)) {
+                certificates++;
+            } else if (keyStore.isKeyEntry(alias)) {
+                Certificate[] chain = keyStore.getCertificateChain(alias);
+                certificates += chain == null ? 0 : chain.length;
+            }
+        }
+        if (certificates == 0) {
+            throw new IllegalArgumentException("The trust store '" + path + "' does not contain any certificate. "
+                    + "A PKCS12 file created with 'openssl pkcs12 -export -nokeys' is read as empty by Java; use a "
+                    + "PEM certificate file as 'cert' instead, or create the trust store with 'keytool -importcert'");
         }
     }
 

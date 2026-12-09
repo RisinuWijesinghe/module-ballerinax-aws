@@ -31,6 +31,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,7 +63,7 @@ class ClientSettingsTest {
     }
 
     @Test
-    void publicSurfaceIsFromAndNoneOnly() {
+    void publicSurfaceIsFromAndNone() {
         assertTrue(Modifier.isPublic(ClientSettings.class.getModifiers()));
         assertTrue(Modifier.isFinal(ClientSettings.class.getModifiers()));
         assertEquals(0, ClientSettings.class.getConstructors().length);
@@ -71,7 +72,7 @@ class ClientSettingsTest {
                 .map(Method::getName)
                 .sorted()
                 .toList();
-        assertEquals(List.of("from"), publicMethods);
+        assertEquals(List.of("from", "toString"), publicMethods);
     }
 
     @Test
@@ -207,9 +208,9 @@ class ClientSettingsTest {
 
     @Test
     void nonPositiveTimeoutMessageShowsDecimalSeconds() {
-        assertEquals("Invalid timeout: must be greater than zero, but was 0 seconds",
+        assertEquals("Invalid timeout: must be at least 0.001 seconds (1 millisecond), but was 0 seconds",
                 invalid(null, null, decimal("0"), null, null).getMessage());
-        assertEquals("Invalid timeout: must be greater than zero, but was -1.5 seconds",
+        assertEquals("Invalid timeout: must be at least 0.001 seconds (1 millisecond), but was -1.5 seconds",
                 invalid(null, null, decimal("-1.5"), null, null).getMessage());
     }
 
@@ -235,5 +236,75 @@ class ClientSettingsTest {
                 .contains("poolConfig.waitTime"));
         assertTrue(invalid(null, null, null, null, map("minEvictableIdleTime", decimal("0"))).getMessage()
                 .contains("poolConfig.minEvictableIdleTime"));
+    }
+
+    // ----- secrets -----
+
+    @Test
+    void proxyPasswordRequiresUserName() {
+        IllegalArgumentException e = invalid(map("host", "h", "port", 80L, "password", "p"), null, null, null, null);
+        assertEquals("Invalid proxy configuration: 'password' requires 'userName'", e.getMessage());
+        // a user name without a password stays valid
+        assertEquals("u", TestSettings.of(map("host", "h", "port", 80L, "userName", "u"), null, null, null, null)
+                .proxy().userName());
+    }
+
+    @Test
+    void toStringMasksThePasswords() {
+        ClientSettings settings = TestSettings.of(
+                map("host", "proxy.internal", "port", 3128L, "userName", "alice", "password", "proxy-secret"),
+                map("cert", map("path", "/etc/trust.p12", "password", "store-secret")), null, null, null);
+        for (String text : List.of(settings.toString(), settings.proxy().toString(),
+                settings.secureSocket().toString())) {
+            assertFalse(text.contains("proxy-secret"), text);
+            assertFalse(text.contains("store-secret"), text);
+        }
+        assertTrue(settings.toString().contains("host=proxy.internal"), settings.toString());
+        assertTrue(settings.proxy().toString().contains("password=****"), settings.proxy().toString());
+        assertTrue(settings.secureSocket().toString().contains("trustStorePassword=****"),
+                settings.secureSocket().toString());
+        assertTrue(settings.secureSocket().toString().contains("/etc/trust.p12"));
+    }
+
+    // ----- durations below one millisecond -----
+
+    @Test
+    void durationsBelowOneMillisecondAreRejected() {
+        // A sub-millisecond value would reach the HTTP client as zero, which it reads as "infinite"
+        assertTrue(invalid(null, null, decimal("0.0005"), null, null).getMessage().contains("timeout"));
+        assertTrue(invalid(null, null, null, null, map("waitTime", decimal("0.0005"))).getMessage()
+                .contains("poolConfig.waitTime"));
+        assertTrue(invalid(null, null, null, null, map("minEvictableIdleTime", decimal("0.0005"))).getMessage()
+                .contains("poolConfig.minEvictableIdleTime"));
+        assertTrue(invalid(null, null, null, null, map("waitTime", decimal("0"))).getMessage()
+                .contains("0.001 seconds"));
+    }
+
+    @Test
+    void oneMillisecondIsAccepted() {
+        assertEquals(Duration.ofMillis(1), TestSettings.of(null, null, decimal("0.001"), null, null).timeout());
+        ClientSettings.Pool pool = TestSettings.of(null, null, null, null,
+                map("waitTime", decimal("0.001"), "minEvictableIdleTime", decimal("0.001"))).pool();
+        assertEquals(Duration.ofMillis(1), pool.waitTime());
+        assertEquals(Duration.ofMillis(1), pool.minEvictableIdleTime());
+    }
+
+    @Test
+    void retryIntervalsStayPositiveOnly() {
+        // The retry intervals are waits, not timeouts: a value below one millisecond is fine
+        assertEquals(Duration.ofNanos(500_000),
+                TestSettings.of(null, null, null, map("count", 1L, "interval", decimal("0.0005")), null)
+                        .retry().interval());
+    }
+
+    // ----- retry count -----
+
+    @Test
+    void retryCountIsLimitedToOneHundred() {
+        assertEquals(100, TestSettings.of(null, null, null, map("count", 100L), null).retry().count());
+        assertEquals(0, TestSettings.of(null, null, null, map("count", 0L), null).retry().count());
+        String message = invalid(null, null, null, map("count", 101L), null).getMessage();
+        assertEquals("Invalid retryConfig: 'count' must be between 0 and 100, but was 101", message);
+        assertTrue(invalid(null, null, null, map("count", 2147483647L), null).getMessage().contains("2147483647"));
     }
 }

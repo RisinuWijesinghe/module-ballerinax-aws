@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Add the Java helpers `ClientSettings` and `ClientConfigUtils` that connectors use to apply the same settings to their AWS SDK clients. `ClientSettings` is created with `ClientSettings.from(BMap)` only, so that its internals can evolve without breaking connectors
 
 ### Changed
+- Reject at initialization a proxy `password` without `userName`, a `timeout`, `poolConfig.waitTime` or `poolConfig.minEvictableIdleTime` below 0.001 seconds (a zero value would mean no timeout), a `retryConfig.count` outside 0-100, and a trust store without any certificate (such as a PKCS12 file made with `openssl pkcs12 -export -nokeys`)
+- Mask the proxy and trust store passwords when `ClientSettings` is printed
 - Upgrade the AWS SDK for Java to 2.42.0
 
 ### Fixed

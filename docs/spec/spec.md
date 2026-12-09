@@ -364,7 +364,7 @@ Spreading a record into the arguments (`...cfg`) is not supported.
 | `host` | `string` | — | Host name or IP address of the forward proxy |
 | `port` | `int` | — | Port of the proxy (1-65535) |
 | `userName` | `string?` | — | User name for proxy authentication (basic) |
-| `password` | `string?` | — | Password for proxy authentication |
+| `password` | `string?` | — | Password for proxy authentication. Requires `userName`. The password is masked (`****`) when the settings are logged or printed |
 
 When set, the proxy is used for every request of the clients this package builds, and the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment variables and the `http.proxyHost` family of JVM system properties are ignored for it (so `NO_PROXY` cannot silently bypass the configured proxy).
 
@@ -373,18 +373,18 @@ When set, the proxy is used for every request of the clients this package builds
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified. **For local development and testing only** |
-| `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM (or DER) certificate file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them |
+| `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM (or DER) certificate file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them. A trust store must contain at least one certificate; a PKCS12 file created with `openssl pkcs12 -export -nokeys` is read as empty by Java and is rejected at initialization, so use a PEM file or `keytool -importcert` instead |
 | `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request |
 
 #### `timeout`
 
-A `decimal` number of seconds, applied as the connection timeout and the socket (read) timeout. The AWS SDK defaults apply when it is not set.
+A `decimal` number of seconds, at least `0.001`, applied as the connection timeout and the socket (read) timeout. A smaller value is rejected because a zero timeout would mean no timeout at all. The AWS SDK defaults apply when it is not set.
 
 #### `RetryConfig`
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `count` | `int` | — | Number of retries after the first attempt (maximum attempts = `count + 1`); `0` disables retries |
+| `count` | `int` | — | Maximum number of retries after the first attempt (maximum attempts = `count + 1`), from `0` to `100`; `0` disables retries. The AWS SDK's retry token bucket (500 tokens per client, 5 per retry, refilled by successful calls) can stop the retries earlier, so `100` is the most one call can make from a full bucket with no other traffic, not a guarantee |
 | `interval` | `decimal?` | 0.1 s (when `maxWaitInterval` is set) | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Also applies to throttling errors such as S3 `SlowDown`. A value above 60 s without `maxWaitInterval` raises the cap to that value |
 | `maxWaitInterval` | `decimal?` | 60 s (when `interval` is set) | Upper limit of the back-off in seconds |
 | `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default. They apply to HTTP error responses from the service; connection-level failures follow the SDK's default retry conditions |
@@ -398,12 +398,12 @@ Retrying can duplicate the effect of operations that are not idempotent (for exa
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `maxActiveConnections` | `int?` | SDK default (50) | Maximum number of concurrent connections |
-| `waitTime` | `decimal?` | SDK default (10 s) | Seconds to wait for a free connection from the pool |
-| `minEvictableIdleTime` | `decimal?` | SDK default (60 s) | Seconds after which an idle connection is closed |
+| `waitTime` | `decimal?` | SDK default (10 s) | Seconds to wait for a free connection from the pool (at least `0.001`) |
+| `minEvictableIdleTime` | `decimal?` | SDK default (60 s) | Seconds after which an idle connection is closed (at least `0.001`) |
 
 #### Validation
 
-Invalid values (a proxy port outside 1-65535, an empty proxy host, a certificate file or trust store that does not exist or cannot be read, a wrong trust store password, a zero or negative duration, a negative `count`, `interval` greater than `maxWaitInterval`, a status code outside 100-599, a pool size below 1) are reported when the provider or connector client is initialized, never on the first request.
+Invalid values (a proxy port outside 1-65535, an empty proxy host, a certificate file or trust store that does not exist or cannot be read, a wrong trust store password, a proxy `password` without `userName`, a `timeout`, `waitTime` or `minEvictableIdleTime` below 0.001 seconds, a retry `interval` or `maxWaitInterval` that is zero or negative, a trust store without any certificate, a `count` outside 0-100, `interval` greater than `maxWaitInterval`, a status code outside 100-599, a pool size below 1) are reported when the provider or connector client is initialized, never on the first request.
 
 ## 5. Errors
 

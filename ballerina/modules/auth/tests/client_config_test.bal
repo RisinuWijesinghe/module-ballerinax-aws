@@ -74,6 +74,17 @@ isolated function testClientSettingsAreIgnoredByStaticCredentials() returns erro
     check provider.close();
 }
 
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testBoundaryValuesAreAccepted() returns error? {
+    CredentialProvider provider = check new (staticAuth, timeout = 0.001, retryConfig = {count: 100},
+        poolConfig = {waitTime: 0.001, minEvictableIdleTime: 0.001});
+    check provider.close();
+    provider = check new (staticAuth, retryConfig = {count: 0});
+    check provider.close();
+}
+
 type ProviderInit function () returns CredentialProvider|CredentialResolutionError;
 
 type InvalidSettingCase [ProviderInit, string];
@@ -96,6 +107,25 @@ function invalidClientSettingCases() returns map<InvalidSettingCase> => {
             secureSocket = {cert: {path: "modules/auth/tests/resources/missing.p12", password: "x"}}),
         "missing.p12"
     ],
+    "proxy password without user name": [
+        () => new (staticAuth, proxy = {host: "proxy", port: 3128, password: "secret"}),
+        "'password' requires 'userName'"
+    ],
+    "trust store without certificates": [
+        // Made with: openssl pkcs12 -export -nokeys -in server.pem -out nokeys-truststore.p12 -passout pass:changeit
+        () => new (staticAuth, secureSocket = {
+            cert: {path: "modules/auth/tests/resources/nokeys-truststore.p12", password: "changeit"}
+        }),
+        "does not contain any certificate"
+    ],
+    "sub-millisecond timeout": [() => new (staticAuth, timeout = 0.0005), "timeout"],
+    "sub-millisecond pool wait time": [() => new (staticAuth, poolConfig = {waitTime: 0.0005}), "waitTime"],
+    "sub-millisecond pool idle time": [
+        () => new (staticAuth, poolConfig = {minEvictableIdleTime: 0.0005}),
+        "minEvictableIdleTime"
+    ],
+    "retry count above 100": [() => new (staticAuth, retryConfig = {count: 101}), "between 0 and 100"],
+    "retry count of the maximum int": [() => new (staticAuth, retryConfig = {count: 2147483647}), "2147483647"],
     "zero timeout": [() => new (staticAuth, timeout = 0), "timeout"],
     "negative timeout": [() => new (staticAuth, timeout = -3), "timeout"],
     "negative retry count": [() => new (staticAuth, retryConfig = {count: -1}), "'count'"],

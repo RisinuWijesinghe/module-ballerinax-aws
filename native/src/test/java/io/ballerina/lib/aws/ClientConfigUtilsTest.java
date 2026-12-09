@@ -40,9 +40,11 @@ import software.amazon.awssdk.services.sts.StsClientBuilder;
 import software.amazon.awssdk.services.sts.model.GetCallerIdentityResponse;
 import software.amazon.awssdk.services.sts.model.StsException;
 
+import java.io.OutputStream;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -363,6 +365,41 @@ class ClientConfigUtilsTest {
                         ClientSettingsTest.map("path", TLS_DIR + "server.pem", "password", "changeit")), null,
                         null, null)));
         assertTrue(e.getMessage().contains("server.pem"), e.getMessage());
+    }
+
+    @Test
+    void trustStoreWithoutCertificatesIsReported() {
+        // Made with: openssl pkcs12 -export -nokeys -in server.pem -out nokeys-truststore.p12 -passout pass:changeit
+        // Java reads such a file as an empty store
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils
+                .httpClientBuilder(settings(null, socket("cert",
+                        ClientSettingsTest.map("path", TLS_DIR + "nokeys-truststore.p12", "password", "changeit")),
+                        null, null, null)));
+        assertTrue(e.getMessage().contains("does not contain any certificate"), e.getMessage());
+        assertTrue(e.getMessage().contains("-nokeys"), e.getMessage());
+        assertTrue(e.getMessage().contains("keytool"), e.getMessage());
+        assertTrue(e.getMessage().contains("nokeys-truststore.p12"), e.getMessage());
+    }
+
+    @Test
+    void emptyKeyStoreFileIsReportedAsWithoutCertificates(@TempDir Path dir) throws Exception {
+        KeyStore empty = KeyStore.getInstance("PKCS12");
+        empty.load(null, null);
+        Path file = dir.resolve("empty.p12");
+        try (OutputStream out = Files.newOutputStream(file)) {
+            empty.store(out, "changeit".toCharArray());
+        }
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils.validate(
+                TestSettings.of(null, socket("cert", ClientSettingsTest.map("path", file.toString(),
+                        "password", "changeit")), null, null, null)));
+        assertTrue(e.getMessage().contains("does not contain any certificate"), e.getMessage());
+    }
+
+    @Test
+    void trustStoreWithOnlyAKeyEntryCountsItsCertificateChain() {
+        // server.p12 holds a private key entry with a certificate chain and no trusted-certificate entry
+        ClientConfigUtils.validate(TestSettings.of(null, socket("cert",
+                ClientSettingsTest.map("path", TLS_DIR + "server.p12", "password", "changeit")), null, null, null));
     }
 
     @Test
