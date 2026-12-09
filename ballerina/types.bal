@@ -83,10 +83,13 @@ public type EndpointConfig record {|
     string customEndpoint?;
 |};
 
-# Forward (HTTP) proxy that the SDK's HTTP traffic is routed through. When set, it takes
+# Forward (HTTP) proxy that the HTTP clients built by this package and its connectors (the service client and the
+# STS, SSO and SSO-OIDC clients of the credential provider) route their traffic through. When set, it takes
 # precedence over the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment variables and the
-# `http.proxyHost` family of JVM system properties, which are then ignored for that client.
-# All requests, including those to a custom endpoint, go through the proxy.
+# `http.proxyHost` family of JVM system properties, which are then ignored for those clients.
+# All their requests, including those to a custom endpoint, go through the proxy. It does not reach the STS and SSO
+# calls the AWS SDK makes on its own for credentials discovered from environment variables or profile files, and
+# it must allow the STS and SSO hosts of the credential source in use
 public type ProxyConfig record {|
     # Host name or IP address of the proxy
     string host;

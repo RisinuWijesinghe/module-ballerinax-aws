@@ -37,7 +37,7 @@ The conforming implementation of the specification is released. Any deviation fr
     * 4.2 [`SignatureRequest`](#42-signaturerequest)
     * 4.3 [`EndpointConfig`](#43-endpointconfig)
     * 4.4 [`ErrorDetails`](#44-errordetails)
-    * 4.5 [Client Settings](#45-client-settings)
+    * 4.5 [Client Configurations](#45-client-configurations)
 5. [Errors](#5-errors)
     * 5.1 [`Error`](#51-error)
     * 5.2 [`CredentialResolutionError`](#52-credentialresolutionerror)
@@ -119,7 +119,7 @@ A `CredentialProvider` is long-lived — constructed once (typically alongside a
 
 `close()` releases resources held by the underlying provider (background refresh threads, HTTP connections opened for STS/SSO calls). See [Resource Cleanup](#73-resource-cleanup).
 
-The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` parameters configure the HTTP client of the STS, SSO and SSO-OIDC calls the provider makes (assume-role, web identity and IAM Identity Center sources; including the calls for a nested `sourceCredentials`). Sources that make no HTTP call (static, profile, process) and the EC2/ECS metadata calls of `DEFAULT_CREDENTIALS` ignore them. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Settings](#45-client-settings). Omitting all of them behaves exactly as before.
+The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` parameters configure the HTTP client of the STS, SSO and SSO-OIDC calls the provider makes (assume-role, web identity and IAM Identity Center sources; including the calls for a nested `sourceCredentials`). Sources that make no HTTP call (static, profile, process) and the EC2/ECS metadata calls of `DEFAULT_CREDENTIALS` ignore them. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Configurations](#45-client-configurations). Omitting all of them behaves exactly as before.
 
 #### 2.2.2 Signer
 
@@ -328,9 +328,11 @@ public type ErrorDetails record {|
 |};
 ```
 
-### 4.5 Client Settings
+### 4.5 Client Configurations
 
 Four record types and a plain `decimal` describe how to connect to AWS. Connectors declare them as optional fields (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`) in their `ConnectionConfig`, next to `endpoint`, and pass the same values to `auth:CredentialProvider` so that STS/SSO calls behave like the service calls. Native code of connectors applies them to AWS SDK clients with `io.ballerina.lib.aws.ClientSettings` and `io.ballerina.lib.aws.ClientConfigUtils`. A setting that is not set keeps the AWS SDK default.
+
+The settings reach the calls to the AWS service and the STS, SSO and SSO-OIDC clients that this package builds itself (for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`). They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (a web identity token, `role_arn` or SSO settings found by `DEFAULT_CREDENTIALS`, or in a profile used with `ProfileAuthConfig` with `role_arn`, `web_identity_token_file` or `sso_session`); those calls follow `HTTPS_PROXY`/`NO_PROXY`, the JVM proxy system properties and the JVM trust store. The EC2/ECS metadata calls ignore the settings too. An explicit `proxy` must therefore allow the STS and SSO hosts of the credential sources in use.
 
 #### `ProxyConfig`
 
@@ -341,7 +343,7 @@ Four record types and a plain `decimal` describe how to connect to AWS. Connecto
 | `userName` | `string?` | — | User name for proxy authentication (basic) |
 | `password` | `string?` | — | Password for proxy authentication |
 
-When set, the proxy is used for every request of the client, and the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment variables and the `http.proxyHost` family of JVM system properties are ignored for it (so `NO_PROXY` cannot silently bypass the configured proxy).
+When set, the proxy is used for every request of the clients this package builds, and the `HTTP_PROXY`/`HTTPS_PROXY`/`NO_PROXY` environment variables and the `http.proxyHost` family of JVM system properties are ignored for it (so `NO_PROXY` cannot silently bypass the configured proxy).
 
 #### `ClientSecureSocket`
 
