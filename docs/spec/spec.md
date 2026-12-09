@@ -374,7 +374,16 @@ When set, the proxy is used for every request of the clients this package builds
 |---|---|---|---|
 | `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified, for the service calls and for the STS, SSO and SSO-OIDC credential calls alike. **Never use it in production; for local development and testing only.** A warning naming the service (`S3`, `STS`, `SSO`, `SSO-OIDC`) is logged each time a client is created with it |
 | `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM (or DER) certificate file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them. A trust store must contain at least one certificate; a PKCS12 file created with `openssl pkcs12 -export -nokeys` is read as empty by Java and is rejected at initialization, so use a PEM file or `keytool -importcert` instead |
+| `key` | `crypto:KeyStore\|CertKey?` | — | Client private key and certificate for mutual TLS: a PKCS12/JKS key store (`{path, password}`) or a PEM certificate file with a PKCS#8 PEM private key (`{certFile, keyFile, keyPassword?}`; `keyPassword` is needed for an encrypted key, other key formats can be converted with `openssl pkcs8 -topk8`). It is presented when the server asks for a client certificate, applies even when `enable` is `false`, and is validated at initialization (missing file, wrong password, no private key). Passwords are masked in logs |
 | `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request. `false` logs a milder warning (the certificate is still validated) each time a client is created |
+
+#### `CertKey`
+
+| Field | Type | Description |
+|---|---|---|
+| `certFile` | `string` | Path of the PEM client certificate file (followed by its chain, if any) |
+| `keyFile` | `string` | Path of the PKCS#8 PEM private key file, encrypted or not |
+| `keyPassword` | `string?` | Password of an encrypted private key |
 
 #### `timeout`
 
@@ -403,7 +412,7 @@ Retrying can duplicate the effect of operations that are not idempotent (for exa
 
 #### Validation
 
-Invalid values (a proxy port outside 1-65535, an empty proxy host, a certificate file or trust store that does not exist or cannot be read, a wrong trust store password, a proxy `password` without `userName`, a `timeout`, `waitTime` or `minEvictableIdleTime` below 0.001 seconds, a retry `interval` or `maxWaitInterval` that is zero or negative, a trust store without any certificate, a `count` outside 0-100, `interval` greater than `maxWaitInterval`, a status code outside 100-599, a pool size below 1) are reported when the provider or connector client is initialized, never on the first request.
+Invalid values (a proxy port outside 1-65535, an empty proxy host, a certificate file or trust store that does not exist or cannot be read, a wrong trust store password, a proxy `password` without `userName`, a `timeout`, `waitTime` or `minEvictableIdleTime` below 0.001 seconds, a retry `interval` or `maxWaitInterval` that is zero or negative, a trust store without any certificate, a client `key` that is missing, has a wrong password or has no private key, a `count` outside 0-100, `interval` greater than `maxWaitInterval`, a status code outside 100-599, a pool size below 1) are reported when the provider or connector client is initialized, never on the first request.
 
 ## 5. Errors
 

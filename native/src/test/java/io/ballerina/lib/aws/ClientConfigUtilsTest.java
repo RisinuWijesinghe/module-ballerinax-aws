@@ -408,6 +408,105 @@ class ClientConfigUtilsTest {
                 ClientSettingsTest.map("path", TLS_DIR + "server.p12", "password", "changeit")), null, null, null));
     }
 
+    // ----- mutual TLS (secureSocket.key) -----
+
+    private static Object keyStoreKey() {
+        return ClientSettingsTest.map("path", TLS_DIR + "client.p12", "password", "changeit");
+    }
+
+    private static Object pemKey(String keyFile, String keyPassword) {
+        return keyPassword == null
+                ? ClientSettingsTest.map("certFile", TLS_DIR + "client.pem", "keyFile", TLS_DIR + keyFile)
+                : ClientSettingsTest.map("certFile", TLS_DIR + "client.pem", "keyFile", TLS_DIR + keyFile,
+                        "keyPassword", keyPassword);
+    }
+
+    @Test
+    void serverRequiringAClientCertificateRejectsAClientWithoutKey() throws Exception {
+        try (StubServers.Stub server = StubServers.httpsRequiringClientCert(
+                respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            ClientSettings settings = settings(null, socket("cert", TLS_DIR + "server.pem"), null,
+                    ClientSettingsTest.map("count", 0L), null);
+            assertThrows(SdkClientException.class, () -> call(httpsUrl(server, "localhost"), settings));
+            assertEquals(0, server.requestCount());
+        }
+    }
+
+    @Test
+    void keyStoreClientKeyIsPresentedToTheServer() throws Exception {
+        try (StubServers.Stub server = StubServers.httpsRequiringClientCert(
+                respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            ClientSettings settings = settings(null,
+                    socket("cert", TLS_DIR + "server.pem", "key", keyStoreKey()), null, null, null);
+            assertEquals("TESTUSER", call(httpsUrl(server, "localhost"), settings).userId());
+        }
+    }
+
+    @Test
+    void pemClientKeyIsPresentedToTheServer() throws Exception {
+        try (StubServers.Stub server = StubServers.httpsRequiringClientCert(
+                respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            for (Object key : List.of(pemKey("client-key.pem", null), pemKey("client-key-encrypted.pem", "changeit"))) {
+                ClientSettings settings = settings(null, socket("cert", TLS_DIR + "server.pem", "key", key),
+                        null, null, null);
+                assertEquals("TESTUSER", call(httpsUrl(server, "localhost"), settings).userId());
+            }
+        }
+    }
+
+    @Test
+    void clientKeyStillAppliesWhenServerValidationIsDisabled() throws Exception {
+        try (StubServers.Stub server = StubServers.httpsRequiringClientCert(
+                respondWith(200, CALLER_IDENTITY_RESPONSE))) {
+            ClientSettings settings = settings(null, socket("enable", false, "key", keyStoreKey()), null, null,
+                    null);
+            assertEquals("TESTUSER", call(httpsUrl(server, "localhost"), settings).userId());
+        }
+    }
+
+    private static String keyError(Object key) {
+        return assertThrows(IllegalArgumentException.class,
+                () -> ClientConfigUtils.validate(settings(null, socket("key", key), null, null, null))).getMessage();
+    }
+
+    @Test
+    void invalidClientKeysAreReportedAtValidation() {
+        assertTrue(keyError(ClientSettingsTest.map("path", "no/such/client.p12", "password", "x"))
+                .contains("no/such/client.p12"));
+        assertTrue(keyError(ClientSettingsTest.map("path", TLS_DIR + "client.p12", "password", "wrong"))
+                .contains("password is incorrect"));
+        // a store with only a trusted certificate has no private key
+        assertTrue(keyError(ClientSettingsTest.map("path", TLS_DIR + "truststore.p12", "password", "changeit"))
+                .contains("does not contain a private key"));
+        assertTrue(keyError(ClientSettingsTest.map("certFile", "no/such/client.pem", "keyFile",
+                TLS_DIR + "client-key.pem")).contains("no/such/client.pem"));
+        assertTrue(keyError(ClientSettingsTest.map("certFile", TLS_DIR + "client.pem", "keyFile",
+                "no/such/key.pem")).contains("no/such/key.pem"));
+        assertTrue(keyError(pemKey("client-key-encrypted.pem", "wrong")).contains("keyPassword"));
+        assertTrue(keyError(pemKey("client-key-encrypted.pem", null)).contains("keyPassword"));
+        // a certificate file is not a private key
+        assertTrue(keyError(ClientSettingsTest.map("certFile", TLS_DIR + "client.pem", "keyFile",
+                TLS_DIR + "client.pem")).contains("PKCS#8"));
+    }
+
+    @Test
+    void clientKeyIsValidatedEvenWhenServerValidationIsDisabled() {
+        assertThrows(IllegalArgumentException.class, () -> ClientConfigUtils.validate(settings(null, socket("enable",
+                false, "key", ClientSettingsTest.map("path", "no/such/client.p12", "password", "x")), null, null,
+                null)));
+    }
+
+    @Test
+    void clientKeyPasswordsAreMaskedInToString() {
+        ClientSettings settings = settings(null, socket("key", pemKey("client-key-encrypted.pem", "pem-secret")),
+                null, null, null);
+        assertFalse(settings.toString().contains("pem-secret"), settings.toString());
+        assertTrue(settings.toString().contains("keyPassword=****"), settings.toString());
+        ClientSettings store = settings(null, socket("key", ClientSettingsTest.map("path", "k.p12", "password",
+                "store-secret")), null, null, null);
+        assertFalse(store.toString().contains("store-secret"), store.toString());
+    }
+
     // ----- warnings when the checks are turned off -----
 
     /** The messages logged by {@link ClientConfigUtils} while the action runs. */

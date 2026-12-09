@@ -25,6 +25,7 @@ import software.amazon.awssdk.awscore.client.builder.AwsSyncClientBuilder;
 import software.amazon.awssdk.awscore.retry.AwsRetryStrategy;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.exception.SdkServiceException;
+import software.amazon.awssdk.http.TlsKeyManagersProvider;
 import software.amazon.awssdk.http.TlsTrustManagersProvider;
 import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.http.apache.ProxyConfiguration;
@@ -35,20 +36,26 @@ import software.amazon.awssdk.retries.api.RetryStrategy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
+import java.security.PrivateKey;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.spec.InvalidKeySpecException;
+import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -56,6 +63,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.crypto.Cipher;
+import javax.crypto.EncryptedPrivateKeyInfo;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
@@ -122,10 +135,15 @@ public final class ClientConfigUtils {
      * @throws IllegalArgumentException if a certificate file or trust store cannot be read or parsed
      */
     public static void validate(ClientSettings settings) {
-        if (settings == null || settings.secureSocket() == null || !settings.secureSocket().enable()) {
+        if (settings == null || settings.secureSocket() == null) {
             return;
         }
         ClientSettings.SecureSocket secureSocket = settings.secureSocket();
+        // The client key applies even when server validation is disabled
+        keyManagers(secureSocket.key());
+        if (!secureSocket.enable()) {
+            return;
+        }
         if (secureSocket.certFile() != null) {
             loadPem(secureSocket.certFile());
         } else if (secureSocket.trustStoreFile() != null) {
@@ -271,6 +289,7 @@ public final class ClientConfigUtils {
     private static void applySecureSocket(ApacheHttpClient.Builder builder, ClientSettings.SecureSocket secureSocket,
                                           String service) {
         boolean verifyHostName = secureSocket.verifyHostName();
+        KeyManager[] keyManagers = keyManagers(secureSocket.key());
         X509TrustManager trustManager;
         if (!secureSocket.enable()) {
             LOG.warning("TLS certificate validation is disabled (secureSocket.enable = false) for the " + service
@@ -295,16 +314,163 @@ public final class ClientConfigUtils {
                 TrustManager[] managers = {trustManager};
                 builder.tlsTrustManagersProvider((TlsTrustManagersProvider) () -> managers);
             }
+            if (keyManagers != null) {
+                builder.tlsKeyManagersProvider((TlsKeyManagersProvider) () -> keyManagers);
+            }
             return;
         }
         // The SDK's default socket factory always verifies host names and exposes no switch,
         // so supply our own with the no-op verifier.
         try {
             SSLContext sslContext = SSLContext.getInstance("TLS");
-            sslContext.init(null, trustManager == null ? null : new TrustManager[]{trustManager}, null);
+            sslContext.init(keyManagers, trustManager == null ? null : new TrustManager[]{trustManager}, null);
             builder.socketFactory(new SSLConnectionSocketFactory(sslContext, NoopHostnameVerifier.INSTANCE));
         } catch (GeneralSecurityException e) {
             throw new IllegalArgumentException("Failed to initialize the TLS context: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Key managers presenting the client certificate for mutual TLS, or {@code null} without a client key. Fails
+     * when a file is missing, a password is wrong or there is no private key.
+     */
+    private static KeyManager[] keyManagers(ClientSettings.ClientKey key) {
+        if (key == null) {
+            return null;
+        }
+        KeyStore keyStore;
+        char[] password;
+        if (key.keyStoreFile() != null) {
+            keyStore = loadKeyStore(key.keyStoreFile(), key.keyStorePassword());
+            password = key.keyStorePassword().toCharArray();
+            try {
+                boolean hasPrivateKey = false;
+                for (String alias : Collections.list(keyStore.aliases())) {
+                    hasPrivateKey |= keyStore.isKeyEntry(alias);
+                }
+                if (!hasPrivateKey) {
+                    throw new IllegalArgumentException("The key store '" + key.keyStoreFile()
+                            + "' does not contain a private key; 'key' needs a key store with the client private "
+                            + "key and certificate");
+                }
+            } catch (KeyStoreException e) {
+                throw new IllegalArgumentException("Failed to read the key store '" + key.keyStoreFile() + "': "
+                        + e.getMessage(), e);
+            }
+        } else {
+            password = "ballerina".toCharArray();
+            keyStore = pemKeyStore(key, password);
+        }
+        try {
+            KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            factory.init(keyStore, password);
+            return factory.getKeyManagers();
+        } catch (UnrecoverableKeyException e) {
+            throw new IllegalArgumentException(key.keyStoreFile() != null
+                    ? "Failed to use the private key of the key store '" + key.keyStoreFile()
+                            + "': the key password differs from the key store password"
+                    : "Failed to use the private key '" + key.keyFile() + "'", e);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException("Failed to initialize the client key: " + e.getMessage(), e);
+        }
+    }
+
+    private static KeyStore loadKeyStore(String path, String password) {
+        if (!Files.isRegularFile(Paths.get(path))) {
+            throw new IllegalArgumentException("Failed to read the key store '" + path
+                    + "': the file does not exist");
+        }
+        try {
+            return KeyStore.getInstance(Paths.get(path).toFile(), password.toCharArray());
+        } catch (IOException e) {
+            if (e.getCause() instanceof UnrecoverableKeyException) {
+                throw new IllegalArgumentException("Failed to open the key store '" + path
+                        + "': the password is incorrect or the key store is corrupted", e);
+            }
+            throw new IllegalArgumentException("Failed to open the key store '" + path + "': " + e.getMessage()
+                    + " (expected a PKCS12 or JKS key store)", e);
+        } catch (GeneralSecurityException e) {
+            throw new IllegalArgumentException("Failed to open the key store '" + path + "': " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * An in-memory key store holding the PEM private key and certificate chain.
+     */
+    private static KeyStore pemKeyStore(ClientSettings.ClientKey key, char[] password) {
+        KeyStore certs = loadPem(key.certFile());
+        List<Certificate> chain = new ArrayList<>();
+        try {
+            // loadPem names the entries cert-0, cert-1, ... in file order
+            List<String> aliases = Collections.list(certs.aliases());
+            aliases.sort(java.util.Comparator.comparingInt(String::length).thenComparing(a -> a));
+            for (String alias : aliases) {
+                chain.add(certs.getCertificate(alias));
+            }
+        } catch (KeyStoreException e) {
+            throw new IllegalArgumentException("Failed to read the certificate file '" + key.certFile() + "'", e);
+        }
+        PrivateKey privateKey = loadPrivateKey(key.keyFile(), key.keyPassword());
+        try {
+            KeyStore keyStore = KeyStore.getInstance("PKCS12");
+            keyStore.load(null, null);
+            keyStore.setKeyEntry("client", privateKey, password, chain.toArray(new Certificate[0]));
+            return keyStore;
+        } catch (GeneralSecurityException | IOException e) {
+            throw new IllegalArgumentException("The private key '" + key.keyFile() + "' does not fit the "
+                    + "certificate '" + key.certFile() + "': " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Reads a PKCS#8 PEM private key, encrypted or not. Other formats (such as the traditional
+     * {@code BEGIN RSA PRIVATE KEY}) are rejected with the command that converts them.
+     */
+    private static PrivateKey loadPrivateKey(String path, String password) {
+        String pem;
+        try {
+            pem = Files.readString(Paths.get(path), StandardCharsets.US_ASCII);
+        } catch (NoSuchFileException e) {
+            throw new IllegalArgumentException("Failed to read the private key file '" + path
+                    + "': the file does not exist", e);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Failed to read the private key file '" + path + "': "
+                    + e.getMessage(), e);
+        }
+        boolean encrypted = pem.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----");
+        if (!encrypted && !pem.contains("-----BEGIN PRIVATE KEY-----")) {
+            throw new IllegalArgumentException("The file '" + path + "' does not contain a PKCS#8 private key "
+                    + "('-----BEGIN PRIVATE KEY-----'); convert other formats with 'openssl pkcs8 -topk8 -nocrypt'");
+        }
+        byte[] der = Base64.getMimeDecoder().decode(pem.replaceAll("-----(BEGIN|END)[A-Z ]+-----", ""));
+        try {
+            PKCS8EncodedKeySpec spec;
+            if (encrypted) {
+                if (password == null) {
+                    throw new IllegalArgumentException("The private key '" + path
+                            + "' is encrypted: 'keyPassword' is required");
+                }
+                EncryptedPrivateKeyInfo info = new EncryptedPrivateKeyInfo(der);
+                SecretKeyFactory secretKeys = SecretKeyFactory.getInstance(info.getAlgName());
+                Cipher cipher = Cipher.getInstance(info.getAlgName());
+                cipher.init(Cipher.DECRYPT_MODE, secretKeys.generateSecret(new PBEKeySpec(password.toCharArray())),
+                        info.getAlgParameters());
+                spec = info.getKeySpec(cipher);
+            } else {
+                spec = new PKCS8EncodedKeySpec(der);
+            }
+            for (String algorithm : List.of("RSA", "EC", "EdDSA", "DSA")) {
+                try {
+                    return KeyFactory.getInstance(algorithm).generatePrivate(spec);
+                } catch (InvalidKeySpecException ignored) {
+                    // try the next algorithm
+                }
+            }
+            throw new IllegalArgumentException("The private key '" + path + "' has an unsupported key type");
+        } catch (GeneralSecurityException | IOException e) {
+            throw new IllegalArgumentException("Failed to read the private key '" + path + "'"
+                    + (encrypted ? ": the 'keyPassword' is incorrect or the key is corrupted" : ": " + e.getMessage()),
+                    e);
         }
     }
 

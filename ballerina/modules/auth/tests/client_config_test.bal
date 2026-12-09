@@ -85,6 +85,21 @@ isolated function testBoundaryValuesAreAccepted() returns error? {
     check provider.close();
 }
 
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testClientKeyIsAccepted() returns error? {
+    // Made with openssl (self-signed, CN=test-client, valid for 100 years); the password is `changeit`
+    CredentialProvider provider = check new (staticAuth,
+        secureSocket = {key: {path: "modules/auth/tests/resources/client.p12", password: "changeit"}});
+    check provider.close();
+    provider = check new (staticAuth, secureSocket = {
+        enable: false,
+        key: {certFile: "modules/auth/tests/resources/client.pem", keyFile: "modules/auth/tests/resources/client-key.pem"}
+    });
+    check provider.close();
+}
+
 type ProviderInit function () returns CredentialProvider|CredentialResolutionError;
 
 type InvalidSettingCase [ProviderInit, string];
@@ -126,6 +141,27 @@ function invalidClientSettingCases() returns map<InvalidSettingCase> => {
     ],
     "retry count above 100": [() => new (staticAuth, retryConfig = {count: 101}), "between 0 and 100"],
     "retry count of the maximum int": [() => new (staticAuth, retryConfig = {count: 2147483647}), "2147483647"],
+    "missing client key store": [
+        () => new (staticAuth, secureSocket = {key: {path: "modules/auth/tests/resources/missing.p12", password: "x"}}),
+        "missing.p12"
+    ],
+    "wrong client key store password": [
+        () => new (staticAuth,
+            secureSocket = {key: {path: "modules/auth/tests/resources/client.p12", password: "wrong"}}),
+        "password is incorrect"
+    ],
+    "client key store without a private key": [
+        () => new (staticAuth, secureSocket = {
+            key: {path: "modules/auth/tests/resources/nokeys-truststore.p12", password: "changeit"}
+        }),
+        "does not contain a private key"
+    ],
+    "missing client key file": [
+        () => new (staticAuth, secureSocket = {
+            key: {certFile: "modules/auth/tests/resources/client.pem", keyFile: "modules/auth/tests/resources/no.pem"}
+        }),
+        "no.pem"
+    ],
     "zero timeout": [() => new (staticAuth, timeout = 0), "timeout"],
     "negative timeout": [() => new (staticAuth, timeout = -3), "timeout"],
     "negative retry count": [() => new (staticAuth, retryConfig = {count: -1}), "'count'"],

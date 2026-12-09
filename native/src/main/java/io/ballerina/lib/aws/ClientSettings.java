@@ -73,6 +73,10 @@ public final class ClientSettings {
     private static final BString CERT = StringUtils.fromString("cert");
     private static final BString VERIFY_HOST_NAME = StringUtils.fromString("verifyHostName");
     private static final BString TRUST_STORE_PATH = StringUtils.fromString("path");
+    private static final BString KEY = StringUtils.fromString("key");
+    private static final BString CERT_FILE = StringUtils.fromString("certFile");
+    private static final BString KEY_FILE = StringUtils.fromString("keyFile");
+    private static final BString KEY_PASSWORD = StringUtils.fromString("keyPassword");
     private static final BString COUNT = StringUtils.fromString("count");
     private static final BString INTERVAL = StringUtils.fromString("interval");
     private static final BString MAX_WAIT_INTERVAL = StringUtils.fromString("maxWaitInterval");
@@ -120,9 +124,15 @@ public final class ClientSettings {
      * @param trustStoreFile     path of an additional PKCS12 or JKS trust store, or {@code null}
      * @param trustStorePassword the trust store password, or {@code null}
      * @param verifyHostName     {@code false} skips host name verification
+     * @param key                the client key and certificate for mutual TLS, or {@code null}
      */
     record SecureSocket(boolean enable, String certFile, String trustStoreFile, String trustStorePassword,
-                               boolean verifyHostName) {
+                        boolean verifyHostName, ClientKey key) {
+        SecureSocket(boolean enable, String certFile, String trustStoreFile, String trustStorePassword,
+                     boolean verifyHostName) {
+            this(enable, certFile, trustStoreFile, trustStorePassword, verifyHostName, null);
+        }
+
         public SecureSocket {
             if (certFile != null && trustStoreFile != null) {
                 throw new IllegalArgumentException(
@@ -133,7 +143,28 @@ public final class ClientSettings {
         @Override
         public String toString() {
             return "SecureSocket[enable=" + enable + ", certFile=" + certFile + ", trustStoreFile=" + trustStoreFile
-                    + ", trustStorePassword=" + mask(trustStorePassword) + ", verifyHostName=" + verifyHostName + "]";
+                    + ", trustStorePassword=" + mask(trustStorePassword) + ", verifyHostName=" + verifyHostName + ", key="
+                    + key + "]";
+        }
+    }
+
+    /**
+     * The client key for mutual TLS: either a key store ({@code keyStoreFile}, {@code keyStorePassword}) or a PEM
+     * certificate file with a PEM private key file ({@code certFile}, {@code keyFile}, optional
+     * {@code keyPassword}).
+     *
+     * @param keyStoreFile     path of a PKCS12 or JKS key store with the private key, or {@code null}
+     * @param keyStorePassword the key store password, or {@code null}
+     * @param certFile         path of the PEM client certificate (chain), or {@code null}
+     * @param keyFile          path of the PEM private key (PKCS#8, optionally encrypted), or {@code null}
+     * @param keyPassword      the password of an encrypted private key, or {@code null}
+     */
+    record ClientKey(String keyStoreFile, String keyStorePassword, String certFile, String keyFile,
+                     String keyPassword) {
+        @Override
+        public String toString() {
+            return "ClientKey[keyStoreFile=" + keyStoreFile + ", keyStorePassword=" + mask(keyStorePassword)
+                    + ", certFile=" + certFile + ", keyFile=" + keyFile + ", keyPassword=" + mask(keyPassword) + "]";
         }
     }
 
@@ -288,7 +319,17 @@ public final class ClientSettings {
             trustStoreFile = trustStore.getStringValue(TRUST_STORE_PATH).getValue();
             trustStorePassword = trustStore.getStringValue(PASSWORD).getValue();
         }
-        return new SecureSocket(enable, certFile, trustStoreFile, trustStorePassword, verifyHostName);
+        ClientKey key = null;
+        Object bKey = b.get(KEY);
+        if (bKey != null) {
+            BMap<BString, Object> k = (BMap<BString, Object>) bKey;
+            key = k.containsKey(TRUST_STORE_PATH)
+                    ? new ClientKey(k.getStringValue(TRUST_STORE_PATH).getValue(),
+                            k.getStringValue(PASSWORD).getValue(), null, null, null)
+                    : new ClientKey(null, null, k.getStringValue(CERT_FILE).getValue(),
+                            k.getStringValue(KEY_FILE).getValue(), optionalString(k, KEY_PASSWORD));
+        }
+        return new SecureSocket(enable, certFile, trustStoreFile, trustStorePassword, verifyHostName, key);
     }
 
     private static Retry retry(BMap<BString, Object> b) {

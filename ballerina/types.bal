@@ -101,6 +101,16 @@ public type ProxyConfig record {|
     string password?;
 |};
 
+# A PEM client certificate and its PKCS#8 PEM private key, for mutual TLS. Same shape as `http:CertKey`.
+public type CertKey record {|
+    # Path of the PEM certificate file (the client certificate, followed by its chain if any)
+    string certFile;
+    # Path of the PKCS#8 PEM private key file (`-----BEGIN PRIVATE KEY-----` or `-----BEGIN ENCRYPTED PRIVATE KEY-----`)
+    string keyFile;
+    # Password of an encrypted private key
+    string keyPassword?;
+|};
+
 # TLS trust settings for the connection to the AWS service (or the proxy/gateway in front
 # of it). Certificates configured here are added to the JVM's default trust anchors; they
 # do not replace them.
@@ -115,6 +125,13 @@ public type ClientSecureSocket record {|
     # A trust store must contain at least one certificate; a PKCS12 file created with
     # `openssl pkcs12 -export -nokeys` is read as empty by Java, so use a PEM file or `keytool -importcert` instead
     crypto:TrustStore|string cert?;
+    # The client private key and certificate for mutual TLS, presented when the server asks for a client certificate:
+    # either a key store (PKCS12 or JKS) given as `{path, password}`, or a PEM certificate file and a PKCS#8 PEM private
+    # key file given as an `aws:CertKey` (`{certFile, keyFile, keyPassword?}`); use `openssl pkcs8 -topk8` to convert
+    # other key formats.
+    # It is validated at initialization (a missing file, a wrong password or a store without a private key are
+    # rejected) and applies even when `enable` is `false`
+    crypto:KeyStore|CertKey key?;
     # Verify that the server certificate matches the host name of the request. Setting it to `false` logs a
     # warning when a client is created, because a certificate issued for another host is then accepted
     boolean verifyHostName = true;
