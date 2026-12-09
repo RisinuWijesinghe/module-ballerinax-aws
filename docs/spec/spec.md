@@ -372,9 +372,9 @@ When set, the proxy is used for every request of the clients this package builds
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified. **For local development and testing only** |
+| `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified, for the service calls and for the STS, SSO and SSO-OIDC credential calls alike. **Never use it in production; for local development and testing only.** A warning naming the service (`S3`, `STS`, `SSO`, `SSO-OIDC`) is logged each time a client is created with it |
 | `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM (or DER) certificate file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them. A trust store must contain at least one certificate; a PKCS12 file created with `openssl pkcs12 -export -nokeys` is read as empty by Java and is rejected at initialization, so use a PEM file or `keytool -importcert` instead |
-| `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request |
+| `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request. `false` logs a milder warning (the certificate is still validated) each time a client is created |
 
 #### `timeout`
 

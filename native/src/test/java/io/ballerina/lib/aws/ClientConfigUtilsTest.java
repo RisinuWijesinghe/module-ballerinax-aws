@@ -35,6 +35,8 @@ import software.amazon.awssdk.retries.api.AcquireInitialTokenRequest;
 import software.amazon.awssdk.retries.api.RefreshRetryTokenRequest;
 import software.amazon.awssdk.retries.api.RetryStrategy;
 import software.amazon.awssdk.retries.api.RetryToken;
+import software.amazon.awssdk.services.sso.SsoClient;
+import software.amazon.awssdk.services.ssooidc.SsoOidcClient;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.StsClientBuilder;
 import software.amazon.awssdk.services.sts.model.GetCallerIdentityResponse;
@@ -53,6 +55,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static io.ballerina.lib.aws.StubServers.CALLER_IDENTITY_RESPONSE;
 import static io.ballerina.lib.aws.StubServers.respondWith;
@@ -400,6 +406,91 @@ class ClientConfigUtilsTest {
         // server.p12 holds a private key entry with a certificate chain and no trusted-certificate entry
         ClientConfigUtils.validate(TestSettings.of(null, socket("cert",
                 ClientSettingsTest.map("path", TLS_DIR + "server.p12", "password", "changeit")), null, null, null));
+    }
+
+    // ----- warnings when the checks are turned off -----
+
+    /** The messages logged by {@link ClientConfigUtils} while the action runs. */
+    private static List<LogRecord> logged(Runnable action) {
+        Logger logger = Logger.getLogger(ClientConfigUtils.class.getName());
+        List<LogRecord> records = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(handler);
+        try {
+            action.run();
+        } finally {
+            logger.removeHandler(handler);
+        }
+        return records;
+    }
+
+    @Test
+    void disablingValidationLogsOneWarningNamingTheService() {
+        List<LogRecord> records = logged(() -> stsBuilder(FAKE_STS,
+                settings(null, socket("enable", false), null, null, null)));
+        assertEquals(1, records.size());
+        assertEquals(Level.WARNING, records.get(0).getLevel());
+        String message = records.get(0).getMessage();
+        assertTrue(message.contains("STS client"), message);
+        assertTrue(message.contains("secureSocket.enable = false"), message);
+        assertTrue(message.contains("production"), message);
+    }
+
+    @Test
+    void disablingHostNameVerificationLogsAMilderWarning() {
+        List<LogRecord> records = logged(() -> stsBuilder(FAKE_STS,
+                settings(null, socket("verifyHostName", false), null, null, null)));
+        assertEquals(1, records.size());
+        String message = records.get(0).getMessage();
+        assertTrue(message.contains("STS client"), message);
+        assertTrue(message.contains("secureSocket.verifyHostName = false"), message);
+        assertTrue(message.contains("still validated"), message);
+    }
+
+    @Test
+    void disablingValidationWithoutHostNameVerificationStillLogsOneWarning() {
+        List<LogRecord> records = logged(() -> stsBuilder(FAKE_STS,
+                settings(null, socket("enable", false, "verifyHostName", false), null, null, null)));
+        assertEquals(1, records.size());
+        assertTrue(records.get(0).getMessage().contains("secureSocket.enable = false"));
+    }
+
+    @Test
+    void theWarningIsLoggedOncePerClientBuilt() {
+        ClientSettings settings = settings(null, socket("enable", false), null, null, null);
+        assertEquals(2, logged(() -> {
+            stsBuilder(FAKE_STS, settings);
+            stsBuilder(FAKE_STS, settings);
+        }).size());
+    }
+
+    @Test
+    void secureConfigurationsLogNothing() {
+        assertTrue(logged(() -> {
+            stsBuilder(FAKE_STS, settings(null, socket("cert", TLS_DIR + "server.pem"), null, null, null));
+            stsBuilder(FAKE_STS, settings(null, socket(), null, null, null));
+            stsBuilder(FAKE_STS, settings(null, null, seconds("5"), null, null));
+        }).isEmpty());
+    }
+
+    @Test
+    void serviceNamesComeFromTheBuilderClass() {
+        assertEquals("STS", ClientConfigUtils.serviceName(StsClient.builder()));
+        assertEquals("SSO", ClientConfigUtils.serviceName(SsoClient.builder()));
+        assertEquals("SSO-OIDC", ClientConfigUtils.serviceName(SsoOidcClient.builder()));
     }
 
     @Test

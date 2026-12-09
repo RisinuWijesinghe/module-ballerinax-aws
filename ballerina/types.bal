@@ -106,14 +106,17 @@ public type ProxyConfig record {|
 # do not replace them.
 public type ClientSecureSocket record {|
     # Enable certificate validation. When `false`, every server certificate is trusted and the
-    # host name is not verified. Use this only for local development and testing
+    # host name is not verified, for the service calls and for the STS, SSO and SSO-OIDC credential calls alike. A
+    # warning naming the service is logged each time a client is created with it. Never use this in production, only
+    # for local development and testing
     boolean enable = true;
     # Additional trusted certificates: either the path to a PEM (or DER) certificate file
     # holding one or more CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`.
     # A trust store must contain at least one certificate; a PKCS12 file created with
     # `openssl pkcs12 -export -nokeys` is read as empty by Java, so use a PEM file or `keytool -importcert` instead
     crypto:TrustStore|string cert?;
-    # Verify that the server certificate matches the host name of the request
+    # Verify that the server certificate matches the host name of the request. Setting it to `false` logs a
+    # warning when a client is created, because a certificate issued for another host is then accepted
     boolean verifyHostName = true;
 |};
 

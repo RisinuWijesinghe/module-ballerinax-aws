@@ -54,6 +54,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
@@ -75,6 +77,14 @@ import javax.net.ssl.X509TrustManager;
 public final class ClientConfigUtils {
 
     private static final Duration DEFAULT_BASE_DELAY = Duration.ofMillis(100);
+    // java.util.logging, because the package has no logger and a Ballerina program has no SLF4J backend
+    private static final Logger LOG = Logger.getLogger(ClientConfigUtils.class.getName());
+    static {
+        // The Ballerina runtime sets the level of the root logger to OFF, which would hide every warning. A level set
+        // on this logger takes precedence over the root level and the warnings reach the default console handler.
+        LOG.setLevel(Level.WARNING);
+    }
+
     private static final Duration THROTTLING_MIN_BASE_DELAY = Duration.ofSeconds(1);
     private static final Duration DEFAULT_MAX_BACKOFF = Duration.ofSeconds(60);
 
@@ -97,7 +107,7 @@ public final class ClientConfigUtils {
         if (settings == null) {
             return;
         }
-        httpClientBuilder(settings).ifPresent(builder::httpClientBuilder);
+        httpClientBuilder(settings, serviceName(builder)).ifPresent(builder::httpClientBuilder);
         retryStrategy(settings).ifPresent(strategy -> {
             ClientOverrideConfiguration current = builder.overrideConfiguration();
             builder.overrideConfiguration(current.toBuilder().retryStrategy(strategy).build());
@@ -132,6 +142,10 @@ public final class ClientConfigUtils {
      * @throws IllegalArgumentException if a certificate file or trust store cannot be read or parsed
      */
     public static Optional<ApacheHttpClient.Builder> httpClientBuilder(ClientSettings settings) {
+        return httpClientBuilder(settings, "AWS");
+    }
+
+    private static Optional<ApacheHttpClient.Builder> httpClientBuilder(ClientSettings settings, String service) {
         if (settings == null || !settings.hasHttpClientSettings()) {
             return Optional.empty();
         }
@@ -140,7 +154,7 @@ public final class ClientConfigUtils {
             builder.proxyConfiguration(proxyConfiguration(settings.proxy()));
         }
         if (settings.secureSocket() != null) {
-            applySecureSocket(builder, settings.secureSocket());
+            applySecureSocket(builder, settings.secureSocket(), service);
         }
         if (settings.timeout() != null) {
             builder.connectionTimeout(settings.timeout());
@@ -233,10 +247,35 @@ public final class ClientConfigUtils {
         return builder.build();
     }
 
-    private static void applySecureSocket(ApacheHttpClient.Builder builder, ClientSettings.SecureSocket secureSocket) {
+    /**
+     * The service of a client builder for the log messages, from its class name ({@code DefaultStsClientBuilder}
+     * becomes {@code STS}).
+     */
+    static String serviceName(Object builder) {
+        String name = builder.getClass().getSimpleName();
+        if (name.startsWith("Default")) {
+            name = name.substring("Default".length());
+        }
+        if (name.endsWith("ClientBuilder")) {
+            name = name.substring(0, name.length() - "ClientBuilder".length());
+        }
+        return switch (name) {
+            case "Sts" -> "STS";
+            case "Sso" -> "SSO";
+            case "SsoOidc" -> "SSO-OIDC";
+            case "" -> "AWS";
+            default -> name;
+        };
+    }
+
+    private static void applySecureSocket(ApacheHttpClient.Builder builder, ClientSettings.SecureSocket secureSocket,
+                                          String service) {
         boolean verifyHostName = secureSocket.verifyHostName();
         X509TrustManager trustManager;
         if (!secureSocket.enable()) {
+            LOG.warning("TLS certificate validation is disabled (secureSocket.enable = false) for the " + service
+                    + " client: every server certificate is trusted and host names are not verified. Do not use this"
+                    + " in production");
             trustManager = new TrustAllManager();
             verifyHostName = false;
         } else if (secureSocket.certFile() != null || secureSocket.trustStoreFile() != null) {
@@ -245,6 +284,11 @@ public final class ClientConfigUtils {
             trustManager = new CompositeTrustManager(trustManagerOf(null), trustManagerOf(extra));
         } else {
             trustManager = null;
+        }
+        if (secureSocket.enable() && !secureSocket.verifyHostName()) {
+            LOG.warning("Host name verification is disabled (secureSocket.verifyHostName = false) for the " + service
+                    + " client: the server certificate is still validated, but a certificate issued for another"
+                    + " host is accepted");
         }
         if (verifyHostName) {
             if (trustManager != null) {
