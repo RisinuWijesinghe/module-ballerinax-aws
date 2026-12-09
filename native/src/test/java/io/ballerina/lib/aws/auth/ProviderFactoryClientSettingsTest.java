@@ -20,6 +20,7 @@ package io.ballerina.lib.aws.auth;
 
 import io.ballerina.lib.aws.ClientSettings;
 import io.ballerina.lib.aws.StubServers;
+import io.ballerina.lib.aws.TestSettings;
 import io.ballerina.runtime.api.creators.ValueCreator;
 import io.ballerina.runtime.api.utils.StringUtils;
 import io.ballerina.runtime.api.values.BMap;
@@ -58,7 +59,7 @@ class ProviderFactoryClientSettingsTest {
     }
 
     private static ClientSettings proxy(StubServers.Stub proxy) {
-        return ClientSettings.of(map("host", "127.0.0.1", "port", (long) proxy.port()), null, null, null, null);
+        return TestSettings.of(map("host", "127.0.0.1", "port", (long) proxy.port()), null, null, null, null);
     }
 
     @Test
@@ -77,7 +78,7 @@ class ProviderFactoryClientSettingsTest {
     @Test
     void assumeRoleHonoursTheRetrySettingOnTheStsClient() throws Exception {
         try (StubServers.Stub sts = StubServers.http(respondWith(503, ""))) {
-            ClientSettings settings = ClientSettings.of(null, null, null, map("count", 2L,
+            ClientSettings settings = TestSettings.of(null, null, null, map("count", 2L,
                     "interval", ValueCreator.createDecimalValue("0.01")), null);
             AwsCredentialsProvider provider = ProviderFactory.buildProvider(
                     assumeRole("http://127.0.0.1:" + sts.port()), settings);
@@ -113,7 +114,7 @@ class ProviderFactoryClientSettingsTest {
 
     @Test
     void invalidCertificateFailsAtInitializationEvenForStaticCredentials() {
-        ClientSettings settings = ClientSettings.of(null, map("cert", "no/such/file.pem"), null, null, null);
+        ClientSettings settings = TestSettings.of(null, map("cert", "no/such/file.pem"), null, null, null);
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ProviderFactory
                 .buildProvider(map("accessKeyId", "AKIATEST", "secretAccessKey", "secret"), settings));
         assertTrue(e.getMessage().contains("no/such/file.pem"), e.getMessage());
@@ -121,7 +122,7 @@ class ProviderFactoryClientSettingsTest {
 
     @Test
     void invalidCertificateFailsAtInitializationForAssumeRole() {
-        ClientSettings settings = ClientSettings.of(null, map("cert", "no/such/file.pem"), null, null, null);
+        ClientSettings settings = TestSettings.of(null, map("cert", "no/such/file.pem"), null, null, null);
         assertThrows(IllegalArgumentException.class,
                 () -> ProviderFactory.buildProvider(assumeRole("http://sts.test.invalid"), settings));
     }

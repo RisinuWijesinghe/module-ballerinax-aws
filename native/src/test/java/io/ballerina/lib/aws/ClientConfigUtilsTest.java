@@ -73,7 +73,7 @@ class ClientConfigUtilsTest {
 
     private static ClientSettings settings(Object proxy, Object secureSocket, Object timeout, Object retry,
                                            Object pool) {
-        return ClientSettings.of(proxy, secureSocket, timeout, retry, pool);
+        return TestSettings.of(proxy, secureSocket, timeout, retry, pool);
     }
 
     private static StsClientBuilder stsBuilder(String endpoint, ClientSettings settings) {

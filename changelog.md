@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Add the `aws:ClientConfig` record (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`) that connectors include in their `ConnectionConfig`
 - Add the `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` parameters (as `*aws:ClientConfig`) to `auth:CredentialProvider` so that the STS, SSO and SSO-OIDC calls of assume-role, web identity and IAM Identity Center credentials honour them. They are validated at initialization
 - The back-off of `aws:RetryConfig` waits a random time between half and the full value of `interval` x 2^(n-1) before retry n (capped at `maxWaitInterval`, default 60 s) when `interval` or `maxWaitInterval` is set (with only `count` the AWS SDK default back-off stays), and also applies to throttling errors such as S3 `SlowDown`
-- Add the Java helpers `ClientSettings` and `ClientConfigUtils` that connectors use to apply the same settings to their AWS SDK clients
+- Add the Java helpers `ClientSettings` and `ClientConfigUtils` that connectors use to apply the same settings to their AWS SDK clients. `ClientSettings` is created with `ClientSettings.from(BMap)` only, so that its internals can evolve without breaking connectors
 
 ### Changed
 - Upgrade the AWS SDK for Java to 2.42.0

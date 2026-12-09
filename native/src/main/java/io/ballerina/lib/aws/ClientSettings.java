@@ -31,21 +31,21 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The five client settings of the shared {@code ballerinax/aws} package (proxy, secureSocket, timeout,
- * retryConfig, poolConfig) as validated Java values. Every component is {@code null} when the user did not set it,
- * in which case {@link ClientConfigUtils} leaves the AWS SDK default untouched.
+ * The five client settings of the shared {@code ballerinax/aws} package (the fields of {@code aws:ClientConfig}:
+ * proxy, secureSocket, timeout, retryConfig, poolConfig) as validated Java values. Every component is {@code null}
+ * when the user did not set it, in which case {@link ClientConfigUtils} leaves the AWS SDK default untouched.
  * <p>
- * The values are validated when the settings are created ({@link #from}, {@link #of}), so an invalid
- * configuration fails at client initialization and never on the first request. Certificate files are read later,
- * by {@link ClientConfigUtils}, when the HTTP client is configured (also at initialization).
- *
- * @param proxy        the forward proxy, or {@code null}
- * @param secureSocket the TLS settings, or {@code null}
- * @param timeout      the connection and socket timeout, or {@code null}
- * @param retry        the retry settings, or {@code null}
- * @param pool         the connection pool settings, or {@code null}
+ * Connectors create the settings with {@link #from(BMap)} (or use {@link #NONE}) and pass them to
+ * {@link ClientConfigUtils#applyClientConfig} and the {@code ProviderFactory}; that is the whole public surface.
+ * The constructor, the accessors and the nested value types are package-private so that the Java representation can
+ * change (new settings are added over time) without breaking connectors that were compiled against an older version.
+ * Code that needs specific values in tests either calls {@link #from(BMap)} or lives in this package.
+ * <p>
+ * The values are validated when the settings are created, so an invalid configuration fails at client
+ * initialization and never on the first request. Certificate files are read later, by {@link ClientConfigUtils},
+ * when the HTTP client is configured (also at initialization).
  */
-public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration timeout, Retry retry, Pool pool) {
+public final class ClientSettings {
 
     /**
      * No setting is configured: every SDK default applies.
@@ -82,7 +82,7 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
      * @param userName the proxy user name, or {@code null}
      * @param password the proxy password, or {@code null}
      */
-    public record Proxy(String host, int port, String userName, String password) {
+    record Proxy(String host, int port, String userName, String password) {
         public Proxy {
             if (host == null || host.isBlank()) {
                 throw new IllegalArgumentException("Invalid proxy configuration: 'host' must not be empty");
@@ -104,7 +104,7 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
      * @param trustStorePassword the trust store password, or {@code null}
      * @param verifyHostName     {@code false} skips host name verification
      */
-    public record SecureSocket(boolean enable, String certFile, String trustStoreFile, String trustStorePassword,
+    record SecureSocket(boolean enable, String certFile, String trustStoreFile, String trustStorePassword,
                                boolean verifyHostName) {
         public SecureSocket {
             if (certFile != null && trustStoreFile != null) {
@@ -122,7 +122,7 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
      * @param maxWaitInterval the back-off cap, or {@code null} for the SDK default
      * @param statusCodes     HTTP status codes to retry in addition to the SDK defaults
      */
-    public record Retry(int count, Duration interval, Duration maxWaitInterval, List<Integer> statusCodes) {
+    record Retry(int count, Duration interval, Duration maxWaitInterval, List<Integer> statusCodes) {
         public Retry {
             if (count < 0) {
                 throw new IllegalArgumentException(
@@ -151,7 +151,7 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
      * @param waitTime             how long to wait for a free connection, or {@code null}
      * @param minEvictableIdleTime how long a connection may stay idle before it is closed, or {@code null}
      */
-    public record Pool(Integer maxActiveConnections, Duration waitTime, Duration minEvictableIdleTime) {
+    record Pool(Integer maxActiveConnections, Duration waitTime, Duration minEvictableIdleTime) {
         public Pool {
             if (maxActiveConnections != null && maxActiveConnections < 1) {
                 throw new IllegalArgumentException("Invalid poolConfig: 'maxActiveConnections' must be positive, "
@@ -162,44 +162,61 @@ public record ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration ti
         }
     }
 
-    public ClientSettings {
+    private final Proxy proxy;
+    private final SecureSocket secureSocket;
+    private final Duration timeout;
+    private final Retry retry;
+    private final Pool pool;
+
+    ClientSettings(Proxy proxy, SecureSocket secureSocket, Duration timeout, Retry retry, Pool pool) {
         requirePositive("timeout", timeout);
+        this.proxy = proxy;
+        this.secureSocket = secureSocket;
+        this.timeout = timeout;
+        this.retry = retry;
+        this.pool = pool;
+    }
+
+    Proxy proxy() {
+        return proxy;
+    }
+
+    SecureSocket secureSocket() {
+        return secureSocket;
+    }
+
+    Duration timeout() {
+        return timeout;
+    }
+
+    Retry retry() {
+        return retry;
+    }
+
+    Pool pool() {
+        return pool;
     }
 
     /**
-     * Reads the five settings from a connector's {@code ConnectionConfig} map (fields {@code proxy},
-     * {@code secureSocket}, {@code timeout}, {@code retryConfig} and {@code poolConfig}); absent fields are
-     * not set.
+     * Reads the five settings from an {@code aws:ClientConfig} value, typically the connector's
+     * {@code ConnectionConfig} that includes it (fields {@code proxy}, {@code secureSocket}, {@code timeout},
+     * {@code retryConfig} and {@code poolConfig}); absent fields are not set. This is the entry point for
+     * connectors.
      *
-     * @param bConnectionConfig the Ballerina connection configuration
+     * @param bClientConfig the Ballerina client configuration, or {@code null}
      * @return the validated settings
      * @throws IllegalArgumentException if a value is invalid
      */
     @SuppressWarnings("unchecked")
-    public static ClientSettings from(BMap<BString, Object> bConnectionConfig) {
-        if (bConnectionConfig == null) {
+    public static ClientSettings from(BMap<BString, Object> bClientConfig) {
+        if (bClientConfig == null) {
             return NONE;
         }
-        return of(bConnectionConfig.get(PROXY), bConnectionConfig.get(SECURE_SOCKET),
-                bConnectionConfig.get(TIMEOUT), bConnectionConfig.get(RETRY_CONFIG),
-                bConnectionConfig.get(POOL_CONFIG));
-    }
-
-    /**
-     * Reads the five settings from the Ballerina values. Each argument is the Ballerina value as received by the
-     * native function, or {@code null} when it is nil.
-     *
-     * @param bProxy        {@code aws:ProxyConfig?}
-     * @param bSecureSocket {@code aws:ClientSecureSocket?}
-     * @param bTimeout      {@code decimal?} in seconds
-     * @param bRetry        {@code aws:RetryConfig?}
-     * @param bPool         {@code aws:PoolConfig?}
-     * @return the validated settings
-     * @throws IllegalArgumentException if a value is invalid
-     */
-    @SuppressWarnings("unchecked")
-    public static ClientSettings of(Object bProxy, Object bSecureSocket, Object bTimeout, Object bRetry,
-                                    Object bPool) {
+        Object bProxy = bClientConfig.get(PROXY);
+        Object bSecureSocket = bClientConfig.get(SECURE_SOCKET);
+        Object bTimeout = bClientConfig.get(TIMEOUT);
+        Object bRetry = bClientConfig.get(RETRY_CONFIG);
+        Object bPool = bClientConfig.get(POOL_CONFIG);
         if (bProxy == null && bSecureSocket == null && bTimeout == null && bRetry == null && bPool == null) {
             return NONE;
         }

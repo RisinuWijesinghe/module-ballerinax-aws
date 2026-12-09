@@ -24,7 +24,10 @@ import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BString;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,12 +58,25 @@ class ClientSettingsTest {
     private static IllegalArgumentException invalid(Object proxy, Object secureSocket, Object timeout, Object retry,
                                                     Object pool) {
         return assertThrows(IllegalArgumentException.class,
-                () -> ClientSettings.of(proxy, secureSocket, timeout, retry, pool));
+                () -> TestSettings.of(proxy, secureSocket, timeout, retry, pool));
+    }
+
+    @Test
+    void publicSurfaceIsFromAndNoneOnly() {
+        assertTrue(Modifier.isPublic(ClientSettings.class.getModifiers()));
+        assertTrue(Modifier.isFinal(ClientSettings.class.getModifiers()));
+        assertEquals(0, ClientSettings.class.getConstructors().length);
+        List<String> publicMethods = Arrays.stream(ClientSettings.class.getDeclaredMethods())
+                .filter(m -> Modifier.isPublic(m.getModifiers()))
+                .map(Method::getName)
+                .sorted()
+                .toList();
+        assertEquals(List.of("from"), publicMethods);
     }
 
     @Test
     void nothingSetGivesNone() {
-        assertSame(ClientSettings.NONE, ClientSettings.of(null, null, null, null, null));
+        assertSame(ClientSettings.NONE, TestSettings.of(null, null, null, null, null));
         assertSame(ClientSettings.NONE, ClientSettings.from(null));
         assertSame(ClientSettings.NONE, ClientSettings.from(map("auth", "x")));
         assertTrue(!ClientSettings.NONE.hasHttpClientSettings());
@@ -68,7 +84,7 @@ class ClientSettingsTest {
 
     @Test
     void mapsProxy() {
-        ClientSettings settings = ClientSettings.of(
+        ClientSettings settings = TestSettings.of(
                 map("host", "proxy.internal", "port", 3128L, "userName", "u", "password", "p"),
                 null, null, null, null);
         assertEquals(new ClientSettings.Proxy("proxy.internal", 3128, "u", "p"), settings.proxy());
@@ -80,7 +96,7 @@ class ClientSettingsTest {
 
     @Test
     void proxyCredentialsAreOptional() {
-        ClientSettings settings = ClientSettings.of(map("host", "h", "port", 1L), null, null, null, null);
+        ClientSettings settings = TestSettings.of(map("host", "h", "port", 1L), null, null, null, null);
         assertNull(settings.proxy().userName());
         assertNull(settings.proxy().password());
     }
@@ -88,38 +104,38 @@ class ClientSettingsTest {
     @Test
     void mapsSecureSocketDefaults() {
         ClientSettings.SecureSocket socket =
-                ClientSettings.of(null, map(), null, null, null).secureSocket();
+                TestSettings.of(null, map(), null, null, null).secureSocket();
         assertEquals(new ClientSettings.SecureSocket(true, null, null, null, true), socket);
     }
 
     @Test
     void mapsSecureSocketPemCert() {
-        ClientSettings.SecureSocket socket = ClientSettings.of(null,
+        ClientSettings.SecureSocket socket = TestSettings.of(null,
                 map("enable", true, "cert", "/etc/ca.pem", "verifyHostName", false), null, null, null).secureSocket();
         assertEquals(new ClientSettings.SecureSocket(true, "/etc/ca.pem", null, null, false), socket);
     }
 
     @Test
     void mapsSecureSocketTrustStore() {
-        ClientSettings.SecureSocket socket = ClientSettings.of(null,
+        ClientSettings.SecureSocket socket = TestSettings.of(null,
                 map("cert", map("path", "/etc/trust.p12", "password", "secret")), null, null, null).secureSocket();
         assertEquals(new ClientSettings.SecureSocket(true, null, "/etc/trust.p12", "secret", true), socket);
     }
 
     @Test
     void mapsSecureSocketDisabled() {
-        assertEquals(false, ClientSettings.of(null, map("enable", false), null, null, null).secureSocket().enable());
+        assertEquals(false, TestSettings.of(null, map("enable", false), null, null, null).secureSocket().enable());
     }
 
     @Test
     void mapsTimeoutInSeconds() {
-        assertEquals(Duration.ofMillis(2500), ClientSettings.of(null, null, decimal("2.5"), null, null).timeout());
-        assertEquals(Duration.ofSeconds(30), ClientSettings.of(null, null, decimal("30"), null, null).timeout());
+        assertEquals(Duration.ofMillis(2500), TestSettings.of(null, null, decimal("2.5"), null, null).timeout());
+        assertEquals(Duration.ofSeconds(30), TestSettings.of(null, null, decimal("30"), null, null).timeout());
     }
 
     @Test
     void mapsRetry() {
-        ClientSettings.Retry retry = ClientSettings.of(null, null, null,
+        ClientSettings.Retry retry = TestSettings.of(null, null, null,
                 map("count", 3L, "interval", decimal("0.5"), "maxWaitInterval", decimal("10"),
                         "statusCodes", ValueCreator.createArrayValue(new long[]{429, 503})),
                 null).retry();
@@ -131,7 +147,7 @@ class ClientSettingsTest {
 
     @Test
     void retryOptionalFieldsDefaultToUnset() {
-        ClientSettings.Retry retry = ClientSettings.of(null, null, null, map("count", 0L), null).retry();
+        ClientSettings.Retry retry = TestSettings.of(null, null, null, map("count", 0L), null).retry();
         assertEquals(0, retry.count());
         assertNull(retry.interval());
         assertNull(retry.maxWaitInterval());
@@ -140,7 +156,7 @@ class ClientSettingsTest {
 
     @Test
     void mapsPool() {
-        ClientSettings.Pool pool = ClientSettings.of(null, null, null, null,
+        ClientSettings.Pool pool = TestSettings.of(null, null, null, null,
                 map("maxActiveConnections", 10L, "waitTime", decimal("1.5"),
                         "minEvictableIdleTime", decimal("60"))).pool();
         assertEquals(10, pool.maxActiveConnections());
@@ -150,7 +166,7 @@ class ClientSettingsTest {
 
     @Test
     void poolFieldsAreOptional() {
-        ClientSettings.Pool pool = ClientSettings.of(null, null, null, null, map()).pool();
+        ClientSettings.Pool pool = TestSettings.of(null, null, null, null, map()).pool();
         assertNull(pool.maxActiveConnections());
         assertNull(pool.waitTime());
         assertNull(pool.minEvictableIdleTime());
