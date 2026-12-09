@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Upgrade the AWS SDK for Java to 2.42.0
 
 ### Fixed
+- Close the STS, SSO and SSO-OIDC clients (and their HTTP connections) that `auth:CredentialProvider` builds when it is closed; the SDK providers closed only their own refresh thread
 - [[9346] Fix the path of a custom STS endpoint being dropped from assume-role and web identity requests](https://github.com/ballerina-platform/ballerina-library/issues/9346)
 
 ## [1.1.0] - 2026-10-14
