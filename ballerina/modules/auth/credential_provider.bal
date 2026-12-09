@@ -31,7 +31,8 @@ public isolated class CredentialProvider {
     #
     # The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` (the fields of `aws:ClientConfig`)
     # apply to the HTTP calls the provider itself makes (STS for assume-role and web identity, SSO and SSO-OIDC for
-    # IAM Identity Center); credential sources that make no network calls ignore them. They are
+    # IAM Identity Center). STS/SSO calls that the AWS SDK makes for credentials it discovers from environment
+    # variables or profile files (`DEFAULT_CREDENTIALS`, `ProfileAuthConfig`) do not use them. They are
     # validated here, so an invalid setting is reported at initialization and not on the first request.
     # ```ballerina
     # auth:CredentialProvider credProvider = check new (

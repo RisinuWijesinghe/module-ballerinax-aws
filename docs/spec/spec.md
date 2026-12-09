@@ -118,7 +118,7 @@ A `CredentialProvider` is long-lived — constructed once (typically alongside a
 
 `close()` releases resources held by the underlying provider (background refresh threads, HTTP connections opened for STS/SSO calls). See [Resource Cleanup](#73-resource-cleanup).
 
-The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` parameters configure the HTTP client of the STS, SSO and SSO-OIDC calls the provider makes (assume-role, web identity and IAM Identity Center sources; including the calls for a nested `sourceCredentials`). Sources that make no HTTP call (static, profile, process) and the EC2/ECS metadata calls of `DEFAULT_CREDENTIALS` ignore them. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Configurations](#45-client-configurations). Omitting all of them behaves exactly as before.
+The optional `aws:ClientConfig` fields (`proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig`) configure the HTTP client of the STS, SSO and SSO-OIDC clients that this package builds for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`. They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (through `DEFAULT_CREDENTIALS` or `ProfileAuthConfig`), nor the EC2/ECS metadata calls. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Configurations](#45-client-configurations). Omitting all of them behaves exactly as before.
 
 #### 2.2.2 Signer
 
