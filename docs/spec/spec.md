@@ -107,9 +107,8 @@ The `auth:CredentialProvider` is the central abstraction for credential resoluti
 
 ```ballerina
 public isolated class CredentialProvider {
-    public isolated function init(AuthConfig config, aws:ProxyConfig? proxy = (),
-            aws:ClientSecureSocket? secureSocket = (), decimal? timeout = (), aws:RetryConfig? retryConfig = (),
-            aws:PoolConfig? poolConfig = ()) returns CredentialResolutionError?;
+    public isolated function init(AuthConfig config, *aws:ClientConfig clientConfig)
+            returns CredentialResolutionError?;
     public isolated function getCredentials() returns Credentials|CredentialResolutionError;
     public isolated function close() returns Error?;
 }
@@ -330,9 +329,33 @@ public type ErrorDetails record {|
 
 ### 4.5 Client Configurations
 
-Four record types and a plain `decimal` describe how to connect to AWS. Connectors declare them as optional fields (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`) in their `ConnectionConfig`, next to `endpoint`, and pass the same values to `auth:CredentialProvider` so that STS/SSO calls behave like the service calls. Native code of connectors applies them to AWS SDK clients with `io.ballerina.lib.aws.ClientSettings` and `io.ballerina.lib.aws.ClientConfigUtils`. A setting that is not set keeps the AWS SDK default.
+Four record types and a plain `decimal` describe how to connect to AWS. They are the fields of the `aws:ClientConfig` record:
+
+```ballerina
+public type ClientConfig record {|
+    ProxyConfig proxy?;
+    ClientSecureSocket secureSocket?;
+    decimal timeout?;
+    RetryConfig retryConfig?;
+    PoolConfig poolConfig?;
+|};
+```
+
+Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`, and pass the same values to `auth:CredentialProvider` (which takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported) so that STS/SSO calls behave like the service calls. Native code of connectors applies them to AWS SDK clients with `io.ballerina.lib.aws.ClientSettings` and `io.ballerina.lib.aws.ClientConfigUtils`. A setting that is not set keeps the AWS SDK default.
 
 The settings reach the calls to the AWS service and the STS, SSO and SSO-OIDC clients that this package builds itself (for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`). They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (a web identity token, `role_arn` or SSO settings found by `DEFAULT_CREDENTIALS`, or in a profile used with `ProfileAuthConfig` with `role_arn`, `web_identity_token_file` or `sso_session`); those calls follow `HTTPS_PROXY`/`NO_PROXY`, the JVM proxy system properties and the JVM trust store. The EC2/ECS metadata calls ignore the settings too. An explicit `proxy` must therefore allow the STS and SSO hosts of the credential sources in use.
+
+A connector whose `ConnectionConfig` has more fields than `aws:ClientConfig` passes its five fields to the provider as named arguments, or builds an `aws:ClientConfig` from them:
+
+```ballerina
+auth:CredentialProvider p1 = check new (cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
+    timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig);
+auth:CredentialProvider p2 = check new (cfg.auth, aws:ClientConfig {proxy: cfg.proxy,
+    secureSocket: cfg.secureSocket, timeout: cfg.timeout, retryConfig: cfg.retryConfig,
+    poolConfig: cfg.poolConfig});
+```
+
+Spreading a record into the arguments (`...cfg`) is not supported.
 
 #### `ProxyConfig`
 

@@ -143,3 +143,19 @@ public type PoolConfig record {|
     # Time after which an idle connection is closed, in seconds
     decimal minEvictableIdleTime?;
 |};
+
+# The HTTP client configuration shared by the AWS connectors and by the `auth:CredentialProvider`. Connectors include it
+# in their `ConnectionConfig` (`*aws:ClientConfig;`) and pass the same values to the credential provider. A field that
+# is not set keeps the AWS SDK default.
+public type ClientConfig record {|
+    # Forward proxy for the HTTP traffic
+    ProxyConfig proxy?;
+    # TLS settings of the connection
+    ClientSecureSocket secureSocket?;
+    # Connection and socket (read) timeout, in seconds. The AWS SDK defaults apply when it is not set
+    decimal timeout?;
+    # Retry settings
+    RetryConfig retryConfig?;
+    # Connection pool settings
+    PoolConfig poolConfig?;
+|};

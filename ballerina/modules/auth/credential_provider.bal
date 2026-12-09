@@ -29,8 +29,8 @@ public isolated class CredentialProvider {
     # });
     # ```
     #
-    # The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` apply to the HTTP
-    # calls the provider itself makes (STS for assume-role and web identity, SSO and SSO-OIDC for
+    # The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` (the fields of `aws:ClientConfig`)
+    # apply to the HTTP calls the provider itself makes (STS for assume-role and web identity, SSO and SSO-OIDC for
     # IAM Identity Center); credential sources that make no network calls ignore them. They are
     # validated here, so an invalid setting is reported at initialization and not on the first request.
     # ```ballerina
@@ -42,19 +42,25 @@ public isolated class CredentialProvider {
     # );
     # ```
     #
+    # A connector passes the five fields of its own `ConnectionConfig` (which has more fields, so it is not an
+    # `aws:ClientConfig`) as named arguments, or builds an `aws:ClientConfig` from them. Spreading a record
+    # (`...cfg`) is not supported.
+    # ```ballerina
+    # auth:CredentialProvider p1 = check new (cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
+    #   timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig);
+    # auth:CredentialProvider p2 = check new (cfg.auth, aws:ClientConfig {proxy: cfg.proxy,
+    #   secureSocket: cfg.secureSocket, timeout: cfg.timeout, retryConfig: cfg.retryConfig,
+    #   poolConfig: cfg.poolConfig});
+    # ```
+    #
     # + config - The credential source configuration
-    # + proxy - Forward proxy for the provider's HTTP calls
-    # + secureSocket - Additional trusted certificates for the provider's HTTPS calls
-    # + timeout - Connection and read timeout of the provider's HTTP calls, in seconds. The SDK defaults
-    # apply when not set
-    # + retryConfig - Retry settings for the provider's HTTP calls
-    # + poolConfig - Connection pool settings for the provider's HTTP calls
-    # + return - An `auth:CredentialResolutionError` if the configuration (including the proxy, certificate,
-    # timeout, retry or pool settings) is invalid, or `()`
-    public isolated function init(AuthConfig config, aws:ProxyConfig? proxy = (),
-            aws:ClientSecureSocket? secureSocket = (), decimal? timeout = (), aws:RetryConfig? retryConfig = (),
-            aws:PoolConfig? poolConfig = ()) returns CredentialResolutionError? {
-        return externInitProvider(self, config, proxy, secureSocket, timeout, retryConfig, poolConfig);
+    # + clientConfig - The HTTP client configuration (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`)
+    # of the provider's HTTP calls
+    # + return - An `auth:CredentialResolutionError` if the configuration (including the client configuration) is
+    # invalid, or `()`
+    public isolated function init(AuthConfig config, *aws:ClientConfig clientConfig)
+            returns CredentialResolutionError? {
+        return externInitProvider(self, config, clientConfig);
     }
 
     # Returns currently-valid credentials for signing a request. Fresh

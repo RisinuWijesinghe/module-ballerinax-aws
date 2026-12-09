@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import aws;
 import ballerina/test;
+import ballerinax/aws;
 
 // The mock STS of sts_endpoint_test.bal doubles as the forward proxy: a request to an unresolvable host only
 // reaches it when the provider's STS client really goes through the configured proxy.
@@ -74,49 +74,49 @@ isolated function testClientSettingsAreIgnoredByStaticCredentials() returns erro
     check provider.close();
 }
 
-type InvalidSettingCase [aws:ProxyConfig?, aws:ClientSecureSocket?, decimal?, aws:RetryConfig?, aws:PoolConfig?, string];
+type ProviderInit function () returns CredentialProvider|CredentialResolutionError;
 
+type InvalidSettingCase [ProviderInit, string];
+
+// Each case creates a provider that does no network call, so only the validation of the setting can fail.
 function invalidClientSettingCases() returns map<InvalidSettingCase> => {
-    "proxy port zero": [{host: "proxy", port: 0}, (), (), (), (), "'port'"],
-    "proxy port too large": [{host: "proxy", port: 70000}, (), (), (), (), "70000"],
-    "proxy empty host": [{host: "", port: 3128}, (), (), (), (), "'host'"],
-    "missing certificate file": [(), {cert: "modules/auth/tests/resources/missing.pem"}, (), (), (), "missing.pem"],
+    "proxy port zero": [() => new (staticAuth, proxy = {host: "proxy", port: 0}), "'port'"],
+    "proxy port too large": [() => new (staticAuth, proxy = {host: "proxy", port: 70000}), "70000"],
+    "proxy empty host": [() => new (staticAuth, proxy = {host: "", port: 3128}), "'host'"],
+    "missing certificate file": [
+        () => new (staticAuth, secureSocket = {cert: "modules/auth/tests/resources/missing.pem"}),
+        "missing.pem"
+    ],
     "certificate that is not a certificate": [
-        (),
-        {cert: "modules/auth/tests/resources/credentials"},
-        (),
-        (),
-        (),
+        () => new (staticAuth, secureSocket = {cert: "modules/auth/tests/resources/credentials"}),
         "credentials"
     ],
     "missing trust store": [
-        (),
-        {cert: {path: "modules/auth/tests/resources/missing.p12", password: "x"}},
-        (),
-        (),
-        (),
+        () => new (staticAuth,
+            secureSocket = {cert: {path: "modules/auth/tests/resources/missing.p12", password: "x"}}),
         "missing.p12"
     ],
-    "zero timeout": [(), (), 0, (), (), "timeout"],
-    "negative timeout": [(), (), -3, (), (), "timeout"],
-    "negative retry count": [(), (), (), {count: -1}, (), "'count'"],
-    "negative retry interval": [(), (), (), {count: 1, interval: -1}, (), "interval"],
-    "interval above the maximum": [(), (), (), {count: 1, interval: 5, maxWaitInterval: 1}, (), "maxWaitInterval"],
-    "invalid retry status code": [(), (), (), {count: 1, statusCodes: [42]}, (), "42"],
-    "zero pool size": [(), (), (), (), {maxActiveConnections: 0}, "maxActiveConnections"],
-    "negative pool wait time": [(), (), (), (), {waitTime: -1}, "waitTime"]
+    "zero timeout": [() => new (staticAuth, timeout = 0), "timeout"],
+    "negative timeout": [() => new (staticAuth, timeout = -3), "timeout"],
+    "negative retry count": [() => new (staticAuth, retryConfig = {count: -1}), "'count'"],
+    "negative retry interval": [() => new (staticAuth, retryConfig = {count: 1, interval: -1}), "interval"],
+    "interval above the maximum": [
+        () => new (staticAuth, retryConfig = {count: 1, interval: 5, maxWaitInterval: 1}),
+        "maxWaitInterval"
+    ],
+    "invalid retry status code": [() => new (staticAuth, retryConfig = {count: 1, statusCodes: [42]}), "42"],
+    "zero pool size": [() => new (staticAuth, poolConfig = {maxActiveConnections: 0}), "maxActiveConnections"],
+    "negative pool wait time": [() => new (staticAuth, poolConfig = {waitTime: -1}), "waitTime"]
 };
 
 @test:Config {
     groups: ["credentialProvider", "clientConfig"],
     dataProvider: invalidClientSettingCases
 }
-isolated function testInvalidClientSettingsFailAtInit(aws:ProxyConfig? proxy, aws:ClientSecureSocket? secureSocket,
-        decimal? timeout, aws:RetryConfig? retryConfig, aws:PoolConfig? poolConfig, string expectedInMessage)
+function testInvalidClientSettingsFailAtInit(ProviderInit createProvider, string expectedInMessage)
         returns error? {
     // Even a source that makes no network call validates the settings at init
-    CredentialProvider|CredentialResolutionError provider = new (staticAuth, proxy, secureSocket, timeout,
-        retryConfig, poolConfig);
+    CredentialProvider|CredentialResolutionError provider = createProvider();
     if provider is CredentialProvider {
         check provider.close();
         test:assertFail("expected an error for the invalid setting");
@@ -126,4 +126,27 @@ isolated function testInvalidClientSettingsFailAtInit(aws:ProxyConfig? proxy, aw
     string causeMessage = cause is error ? cause.message() : "";
     test:assertTrue(causeMessage.includes(expectedInMessage),
         string `expected '${expectedInMessage}' in the cause: ${causeMessage}`);
+}
+
+// The forms that pass the client configuration to `init`. Each one proves that the value arrives: through the
+// proxy the unresolvable STS host is reached, and an invalid value is rejected. (`...[config]` is not among them:
+// Ballerina 2201.14.0 accepts it but drops the record, and `...config` does not compile.)
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testClientConfigPassedAsNamedArgumentsPositionallyAndByParameterName() returns error? {
+    aws:ClientConfig viaProxy = {proxy: {host: "localhost", port: MOCK_STS_PORT}};
+    CredentialProvider named = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT),
+        proxy = {host: "localhost", port: MOCK_STS_PORT});
+    CredentialProvider positional = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT), viaProxy);
+    CredentialProvider byName = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT), clientConfig = viaProxy);
+    foreach CredentialProvider provider in [named, positional, byName] {
+        Credentials credentials = check provider.getCredentials();
+        test:assertEquals(credentials.accessKeyId, PROXIED_KEY_PREFIX + "AssumeRole");
+        check provider.close();
+    }
+    aws:ClientConfig invalid = {timeout: 0};
+    test:assertTrue(new CredentialProvider(staticAuth, timeout = 0) is CredentialResolutionError);
+    test:assertTrue(new CredentialProvider(staticAuth, invalid) is CredentialResolutionError);
+    test:assertTrue(new CredentialProvider(staticAuth, clientConfig = invalid) is CredentialResolutionError);
 }

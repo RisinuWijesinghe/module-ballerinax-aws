@@ -17,9 +17,8 @@
 import aws;
 import ballerina/jballerina.java;
 
-isolated function externInitProvider(CredentialProvider provider, AuthConfig config, aws:ProxyConfig? proxy,
-        aws:ClientSecureSocket? secureSocket, decimal? timeout,
-        aws:RetryConfig? retryConfig, aws:PoolConfig? poolConfig) returns CredentialResolutionError? = @java:Method {
+isolated function externInitProvider(CredentialProvider provider, AuthConfig config,
+        aws:ClientConfig clientConfig) returns CredentialResolutionError? = @java:Method {
     name: "initProvider",
     'class: "io.ballerina.lib.aws.auth.NativeCredentialProvider"
 } external;
