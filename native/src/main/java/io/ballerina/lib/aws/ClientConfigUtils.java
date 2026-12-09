@@ -75,6 +75,7 @@ import javax.net.ssl.X509TrustManager;
 public final class ClientConfigUtils {
 
     private static final Duration DEFAULT_BASE_DELAY = Duration.ofMillis(100);
+    private static final Duration THROTTLING_MIN_BASE_DELAY = Duration.ofSeconds(1);
     private static final Duration DEFAULT_MAX_BACKOFF = Duration.ofSeconds(60);
 
     private ClientConfigUtils() {
@@ -167,9 +168,12 @@ public final class ClientConfigUtils {
      * connection-level failures follow the SDK's default retry conditions.
      * <p>
      * The wait before retry n is random, between half and the full value of {@code interval x 2^(n-1)}
-     * (half jitter), capped at {@code maxWaitInterval}. The same back-off is used for throttling errors (such as
-     * S3 {@code SlowDown}). The defaults are 0.1 s and 60 s; when neither is set the SDK defaults stay untouched.
-     * A lone {@code interval} above 60 s raises the cap to that interval.
+     * (half jitter), capped at {@code maxWaitInterval}. Throttling errors (such as
+     * S3 {@code SlowDown}) use a separate back-off with a base of at least one second, like the SDK default
+     * (1 s): half jitter on {@code max(interval, 1 s)}, bounded by {@code maxWaitInterval}. A short {@code interval}
+     * therefore does not make a throttled service get hit again after a few milliseconds. The defaults are 0.1 s
+     * and 60 s; when neither is set the SDK defaults stay untouched. A lone {@code interval} above 60 s raises the
+     * cap to that interval.
      *
      * @param settings the client settings
      * @return the strategy, or empty when no retry setting is set
@@ -188,7 +192,8 @@ public final class ClientConfigUtils {
                     : max(DEFAULT_MAX_BACKOFF, retry.interval());
             BackoffStrategy backoff = BackoffStrategy.exponentialDelayHalfJitter(base, max);
             strategy.backoffStrategy(backoff);
-            strategy.throttlingBackoffStrategy(backoff);
+            Duration throttlingBase = min(max(base, THROTTLING_MIN_BASE_DELAY), max);
+            strategy.throttlingBackoffStrategy(BackoffStrategy.exponentialDelayHalfJitter(throttlingBase, max));
         }
         if (!retry.statusCodes().isEmpty()) {
             Set<Integer> codes = Set.copyOf(retry.statusCodes());

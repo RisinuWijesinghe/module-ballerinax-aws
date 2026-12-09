@@ -125,8 +125,10 @@ public type RetryConfig record {|
     # for example when many calls fail at the same time
     int count;
     # Base wait between attempts, in seconds. The wait before retry n is random, between half and the full value of
-    # `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. It also applies to
-    # throttling errors. Defaults to 0.1 s when `maxWaitInterval` is set. If neither `interval` nor `maxWaitInterval`
+    # `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Throttling errors
+    # (such as S3 `SlowDown`) back off the same way but start from at least 1 s, like the AWS SDK default, so a short
+    # `interval` does not hit a throttled service again after a few milliseconds. Defaults to 0.1 s when
+    # `maxWaitInterval` is set. If neither `interval` nor `maxWaitInterval`
     # is set, the AWS SDK's default back-off applies. An `interval` above 60 s without `maxWaitInterval` raises the
     # cap to that interval
     decimal interval?;

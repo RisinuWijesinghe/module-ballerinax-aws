@@ -535,13 +535,48 @@ class ClientConfigUtilsTest {
     }
 
     @Test
-    void throttlingErrorsUseTheSameBackOff() {
+    void throttlingErrorsFollowTheConfiguredBounds() {
         for (int run = 0; run < 30; run++) {
             RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
                     ClientSettingsTest.map("count", 5L, "interval", seconds("1"), "maxWaitInterval", seconds("4")),
                     null)).orElseThrow();
             // the SDK default for throttling would wait up to 1 s x 2^n with full jitter: not within [0.5, 1] s
             assertHalfJitter(waits(strategy, serviceError(400, "Throttling"), 5), 1000, 4000);
+        }
+    }
+
+    @Test
+    void throttlingBackOffStartsAtOneSecondForAShortInterval() {
+        for (int run = 0; run < 30; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 5L, "interval", seconds("0.1")), null)).orElseThrow();
+            // throttling: 1 s x 2^(n-1), half jitter, capped at the 60 s default
+            assertHalfJitter(waits(strategy, serviceError(400, "Throttling"), 5), 1000, 60_000);
+        }
+        for (int run = 0; run < 30; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 5L, "interval", seconds("0.1")), null)).orElseThrow();
+            // the normal back-off is unchanged: 0.1 s x 2^(n-1)
+            assertHalfJitter(waits(strategy, serviceError(503, "ServiceUnavailable"), 5), 100, 60_000);
+        }
+    }
+
+    @Test
+    void throttlingBackOffKeepsALongInterval() {
+        for (int run = 0; run < 30; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 4L, "interval", seconds("3")), null)).orElseThrow();
+            assertHalfJitter(waits(strategy, serviceError(400, "Throttling"), 4), 3000, 60_000);
+        }
+    }
+
+    @Test
+    void throttlingBackOffIsClampedToMaxWaitInterval() {
+        for (int run = 0; run < 30; run++) {
+            RetryStrategy strategy = ClientConfigUtils.retryStrategy(settings(null, null, null,
+                    ClientSettingsTest.map("count", 4L, "maxWaitInterval", seconds("0.5")), null)).orElseThrow();
+            // the 1 s minimum base is above the 0.5 s cap, so the throttling waits stay within [0.25, 0.5] s
+            assertHalfJitter(waits(strategy, serviceError(400, "Throttling"), 4), 500, 500);
         }
     }
 

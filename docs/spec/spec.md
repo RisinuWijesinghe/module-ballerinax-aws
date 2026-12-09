@@ -385,7 +385,7 @@ A `decimal` number of seconds, at least `0.001`, applied as the connection timeo
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `count` | `int` | — | Maximum number of retries after the first attempt (maximum attempts = `count + 1`), from `0` to `100`; `0` disables retries. The AWS SDK's retry token bucket (500 tokens per client, 5 per retry, refilled by successful calls) can stop the retries earlier, so `100` is the most one call can make from a full bucket with no other traffic, not a guarantee |
-| `interval` | `decimal?` | 0.1 s (when `maxWaitInterval` is set) | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Also applies to throttling errors such as S3 `SlowDown`. A value above 60 s without `maxWaitInterval` raises the cap to that value |
+| `interval` | `decimal?` | 0.1 s (when `maxWaitInterval` is set) | Base back-off in seconds. The wait before retry n is random, between half and the full value of `interval` x 2^(n-1) (exponential back-off with half jitter), capped at `maxWaitInterval`. Throttling errors such as S3 `SlowDown` back off the same way but start from at least 1 s (like the AWS SDK default), still capped at `maxWaitInterval`. A value above 60 s without `maxWaitInterval` raises the cap to that value |
 | `maxWaitInterval` | `decimal?` | 60 s (when `interval` is set) | Upper limit of the back-off in seconds |
 | `statusCodes` | `int[]?` | — | HTTP status codes to retry in addition to the errors the SDK retries by default. They apply to HTTP error responses from the service; connection-level failures follow the SDK's default retry conditions |
 
