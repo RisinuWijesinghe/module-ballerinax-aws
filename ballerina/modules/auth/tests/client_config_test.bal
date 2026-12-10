@@ -253,6 +253,7 @@ isolated function testInsecureSecureSocketIsLoggedOncePerProvider() returns erro
         select line;
     test:assertEquals(lines.length(), 1, lines.toString());
     test:assertTrue(lines[0].includes("WARN") && lines[0].includes("secureSocket.enable = false"), lines[0]);
+    test:assertTrue(lines[0].includes("client=\"auth:CredentialProvider\""), lines[0]);
     check insecure.close();
     check secure.close();
 }

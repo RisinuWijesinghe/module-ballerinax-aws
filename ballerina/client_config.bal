@@ -20,21 +20,26 @@ import ballerina/log;
 # verification (`verifyHostName = false`). `auth:CredentialProvider` calls it in its `init`, and a connector that
 # builds its AWS SDK clients natively (not through `auth:CredentialProvider`) calls it once in its own `init`, so each
 # client logs the warning once. It is logged with `ballerina/log`, so the log configuration of the program applies
-# (for example, a `ballerina.log` level of `ERROR` hides it).
+# (for example, a `ballerina.log` level of `ERROR` hides it). The client name is logged as the `client` key, so the
+# warnings of different clients in one program can be told apart.
 # ```ballerina
-# aws:logInsecureClientConfig(config?.secureSocket);
+# aws:logInsecureClientConfig(config?.secureSocket, "aws.s3");
 # ```
 #
 # + secureSocket - The TLS settings of the client, or `()` when none are set
-public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocket) {
+# + clientName - The client the settings belong to, such as `aws.s3`
+public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocket,
+        string clientName = "auth:CredentialProvider") {
     if secureSocket is () {
         return;
     }
     if !secureSocket.enable {
         log:printWarn("TLS certificate validation is disabled (secureSocket.enable = false): every server " +
-            "certificate is trusted and host names are not verified. Do not use this in production");
+            "certificate is trusted and host names are not verified. Do not use this in production",
+            'client = clientName);
     } else if !secureSocket.verifyHostName {
         log:printWarn("Host name verification is disabled (secureSocket.verifyHostName = false): the server " +
-            "certificate is still validated, but a certificate issued for another host is accepted");
+            "certificate is still validated, but a certificate issued for another host is accepted",
+            'client = clientName);
     }
 }

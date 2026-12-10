@@ -30,7 +30,7 @@ isolated function testInsecureClientConfigIsLoggedOnceWithBallerinaLog() returns
     logInsecureClientConfig({cert: "/etc/ssl/private-ca.pem"});
     logInsecureClientConfig({enable: false});
     logInsecureClientConfig({verifyHostName: false});
-    logInsecureClientConfig({enable: false, verifyHostName: false});
+    logInsecureClientConfig({enable: false, verifyHostName: false}, "aws.s3");
 
     string[] lines = from string line in check io:fileReadLines(TLS_WARNING_LOG)
         where line.trim() != ""
@@ -38,6 +38,8 @@ isolated function testInsecureClientConfigIsLoggedOnceWithBallerinaLog() returns
     test:assertEquals(lines.length(), 3, lines.toString());
     test:assertTrue(lines[0].includes("WARN") && lines[0].includes("secureSocket.enable = false"), lines[0]);
     test:assertTrue(lines[0].includes("ballerinax/aws"), lines[0]);
+    test:assertTrue(lines[0].includes("client=\"auth:CredentialProvider\""), lines[0]);
     test:assertTrue(lines[1].includes("WARN") && lines[1].includes("secureSocket.verifyHostName = false"), lines[1]);
     test:assertTrue(lines[2].includes("secureSocket.enable = false"), lines[2]);
+    test:assertTrue(lines[2].includes("client=\"aws.s3\""), lines[2]);
 }

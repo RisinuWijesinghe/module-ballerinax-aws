@@ -361,10 +361,11 @@ Spreading a record into the arguments (`...cfg`) is not supported.
 #### Warnings for disabled TLS checks
 
 ```ballerina
-public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocket);
+public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocket,
+        string clientName = "auth:CredentialProvider");
 ```
 
-Logs a warning with `ballerina/log` when `secureSocket.enable` is `false` (certificate validation off) or, otherwise, when `secureSocket.verifyHostName` is `false` (host name verification off). `auth:CredentialProvider` calls it in `init`. A connector that builds its AWS SDK clients natively, without `auth:CredentialProvider`, calls it once in its own `init` (`aws:logInsecureClientConfig(config?.secureSocket);`), so each client logs the warning once. As a `ballerina/log` message it follows the program's log configuration: a `ballerina.log` level of `ERROR`, for example, hides it.
+Logs a warning with `ballerina/log` when `secureSocket.enable` is `false` (certificate validation off) or, otherwise, when `secureSocket.verifyHostName` is `false` (host name verification off). `auth:CredentialProvider` calls it in `init`. A connector that builds its AWS SDK clients natively, without `auth:CredentialProvider`, calls it once in its own `init` with its name (`aws:logInsecureClientConfig(config?.secureSocket, "aws.s3");`), so each client logs the warning once. The name is logged as the `client` key (`client="aws.s3"`), so the warnings of different clients in one program can be told apart. As a `ballerina/log` message it follows the program's log configuration: a `ballerina.log` level of `ERROR`, for example, hides it.
 
 #### `ProxyConfig`
 
