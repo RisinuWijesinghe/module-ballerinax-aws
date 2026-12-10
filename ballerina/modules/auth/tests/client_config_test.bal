@@ -14,6 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+import ballerina/io;
+import ballerina/log;
 import ballerina/test;
 import ballerinax/aws;
 
@@ -234,4 +236,23 @@ isolated function testDocumentedTypedSettingsExample() returns error? {
         test:assertEquals(credentials.accessKeyId, PROXIED_KEY_PREFIX + "AssumeRole");
         check provider.close();
     }
+}
+
+// `init` logs the warning for a disabled TLS check once per provider, with ballerina/log.
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testInsecureSecureSocketIsLoggedOncePerProvider() returns error? {
+    string logFile = "target/provider-tls-warning-test.log";
+    check log:setOutputFile(logFile, log:OVERWRITE);
+    CredentialProvider insecure = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT),
+        proxy = {host: "localhost", port: MOCK_STS_PORT}, secureSocket = {enable: false});
+    CredentialProvider secure = check new (staticAuth, secureSocket = {});
+    string[] lines = from string line in check io:fileReadLines(logFile)
+        where line.includes("secureSocket")
+        select line;
+    test:assertEquals(lines.length(), 1, lines.toString());
+    test:assertTrue(lines[0].includes("WARN") && lines[0].includes("secureSocket.enable = false"), lines[0]);
+    check insecure.close();
+    check secure.close();
 }

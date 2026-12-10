@@ -117,8 +117,8 @@ public type CertKey record {|
 public type ClientSecureSocket record {|
     # Enable certificate validation. When `false`, every server certificate is trusted and the
     # host name is not verified, for the service calls and for the STS, SSO and SSO-OIDC credential calls alike. A
-    # warning naming the service is logged each time a client is created with it. Never use this in production, only
-    # for local development and testing
+    # warning is logged once per client (see `logInsecureClientConfig`). Never use this in production, only for local
+    # development and testing
     boolean enable = true;
     # Additional trusted certificates: either the path to a PEM (or DER) certificate file
     # holding one or more CA or server certificates, or a trust store (PKCS12 or JKS) given as `{path, password}`.
@@ -133,7 +133,8 @@ public type ClientSecureSocket record {|
     # rejected) and applies even when `enable` is `false`
     crypto:KeyStore|CertKey key?;
     # Verify that the server certificate matches the host name of the request. Setting it to `false` logs a
-    # warning when a client is created, because a certificate issued for another host is then accepted
+    # warning once per client (see `logInsecureClientConfig`), because a certificate issued for another host is then
+    # accepted
     boolean verifyHostName = true;
 |};
 

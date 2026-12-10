@@ -358,6 +358,14 @@ auth:CredentialProvider p2 = check new (authConfig, clientConfig);
 
 Spreading a record into the arguments (`...cfg`) is not supported.
 
+#### Warnings for disabled TLS checks
+
+```ballerina
+public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocket);
+```
+
+Logs a warning with `ballerina/log` when `secureSocket.enable` is `false` (certificate validation off) or, otherwise, when `secureSocket.verifyHostName` is `false` (host name verification off). `auth:CredentialProvider` calls it in `init`. A connector that builds its AWS SDK clients natively, without `auth:CredentialProvider`, calls it once in its own `init` (`aws:logInsecureClientConfig(config?.secureSocket);`), so each client logs the warning once. As a `ballerina/log` message it follows the program's log configuration: a `ballerina.log` level of `ERROR`, for example, hides it.
+
 #### `ProxyConfig`
 
 | Field | Type | Default | Description |
@@ -373,10 +381,10 @@ When set, the proxy is used for every request of the clients this package builds
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified, for the service calls and for the STS, SSO and SSO-OIDC credential calls alike. **Never use it in production; for local development and testing only.** A warning naming the service (`S3`, `STS`, `SSO`, `SSO-OIDC`) is logged each time a client is created with it |
+| `enable` | `boolean` | `true` | Validate server certificates. When `false`, every certificate is trusted and the host name is not verified, for the service calls and for the STS, SSO and SSO-OIDC credential calls alike. **Never use it in production; for local development and testing only.** A warning is logged once per client (see [Warnings for disabled TLS checks](#warnings-for-disabled-tls-checks)) |
 | `cert` | `crypto:TrustStore\|string?` | — | Additional trusted certificates: the path of a PEM (or DER) certificate file with one or more certificates, or a PKCS12/JKS trust store (`{path, password}`). They are added to the JVM's default trust anchors, not substituted for them. A trust store must contain at least one certificate; a PKCS12 file created with `openssl pkcs12 -export -nokeys` is read as empty by Java and is rejected at initialization, so use a PEM file or `keytool -importcert` instead |
 | `key` | `crypto:KeyStore\|CertKey?` | — | Client private key and certificate for mutual TLS: a PKCS12/JKS key store (`{path, password}`) or a PEM certificate file with a PKCS#8 PEM private key (`{certFile, keyFile, keyPassword?}`; `keyPassword` is needed for an encrypted key, other key formats can be converted with `openssl pkcs8 -topk8`). It is presented when the server asks for a client certificate, applies even when `enable` is `false`, and is validated at initialization (missing file, wrong password, no private key). Passwords are masked in logs |
-| `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request. `false` logs a milder warning (the certificate is still validated) each time a client is created |
+| `verifyHostName` | `boolean` | `true` | Verify that the server certificate matches the host name of the request. `false` logs a milder warning (the certificate is still validated) once per client |
 
 #### `CertKey`
 

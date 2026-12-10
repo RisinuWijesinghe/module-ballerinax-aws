@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 - Reject at initialization a proxy `password` without `userName`, a `timeout`, `poolConfig.waitTime` or `poolConfig.minEvictableIdleTime` below 0.001 seconds (a zero value would mean no timeout), a `retryConfig.count` outside 0-100, and a trust store without any certificate (such as a PKCS12 file made with `openssl pkcs12 -export -nokeys`)
-- Log a warning, naming the service, each time a client is created with `secureSocket.enable = false` or `verifyHostName = false`
+- Add `aws:logInsecureClientConfig`, which logs a warning with `ballerina/log` for `secureSocket.enable = false` or `verifyHostName = false`; `auth:CredentialProvider` calls it in `init` and connectors call it once in their own `init`
 - Mask the proxy and trust store passwords when `ClientSettings` is printed
 - Upgrade the AWS SDK for Java to 2.42.0
 
