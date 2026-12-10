@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 - Close the STS, SSO and SSO-OIDC clients (and their HTTP connections) that `auth:CredentialProvider` builds when it is closed; the SDK providers closed only their own refresh thread
+
+## [1.1.1] - 2026-10-27
+
+### Fixed
 - [[9346] Fix the path of a custom STS endpoint being dropped from assume-role and web identity requests](https://github.com/ballerina-platform/ballerina-library/issues/9346)
 
 ## [1.1.0] - 2026-10-14
