@@ -217,50 +217,21 @@ isolated function testClientConfigPassedAsNamedArgumentsPositionallyAndByParamet
     test:assertTrue(new CredentialProvider(staticAuth, clientConfig = invalid) is CredentialResolutionError);
 }
 
-// A connector's own `ConnectionConfig`: more fields than `aws:ClientConfig`, so it is not one.
-type ConnectorConfig record {|
-    AuthConfig auth;
-    string region = "us-east-1";
-    *aws:ClientConfig;
-|};
-
-// The two forms the `init` documentation shows for a connector. They compile because the fields of
-// `aws:ClientConfig` are nilable, and they pass unset fields (`()`) and set ones alike.
+// The example of the `init` documentation: the settings built as typed values, then passed as named arguments or
+// as one `aws:ClientConfig` value.
 @test:Config {
     groups: ["credentialProvider", "clientConfig"]
 }
-isolated function testConnectorPassesItsClientConfigFields() returns error? {
-    ConnectorConfig unset = {auth: staticAuth};
-    test:assertEquals(unset.proxy, ());
-    CredentialProvider p1 = check new (unset.auth, proxy = unset.proxy, secureSocket = unset.secureSocket,
-        timeout = unset.timeout, retryConfig = unset.retryConfig, poolConfig = unset.poolConfig);
-    aws:ClientConfig unsetClientConfig = {proxy: unset.proxy, secureSocket: unset.secureSocket,
-        timeout: unset.timeout, retryConfig: unset.retryConfig, poolConfig: unset.poolConfig};
-    CredentialProvider p2 = check new (unset.auth, unsetClientConfig);
+isolated function testDocumentedTypedSettingsExample() returns error? {
+    aws:ProxyConfig proxy = {host: "localhost", port: MOCK_STS_PORT};
+    aws:ClientSecureSocket secureSocket = {verifyHostName: true};
+    CredentialProvider p1 = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT), proxy = proxy,
+        secureSocket = secureSocket, timeout = 10);
+    aws:ClientConfig clientConfig = {proxy: proxy, secureSocket: secureSocket, timeout: 10};
+    CredentialProvider p2 = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT), clientConfig);
     foreach CredentialProvider provider in [p1, p2] {
-        Credentials credentials = check provider.getCredentials();
-        test:assertEquals(credentials.accessKeyId, staticAuth.accessKeyId);
-        check provider.close();
-    }
-
-    ConnectorConfig cfg = {
-        auth: assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT),
-        proxy: {host: "localhost", port: MOCK_STS_PORT},
-        timeout: 10
-    };
-    CredentialProvider q1 = check new (cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
-        timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig);
-    aws:ClientConfig clientConfig = {proxy: cfg.proxy, secureSocket: cfg.secureSocket, timeout: cfg.timeout,
-        retryConfig: cfg.retryConfig, poolConfig: cfg.poolConfig};
-    CredentialProvider q2 = check new (cfg.auth, clientConfig);
-    foreach CredentialProvider provider in [q1, q2] {
         Credentials credentials = check provider.getCredentials();
         test:assertEquals(credentials.accessKeyId, PROXIED_KEY_PREFIX + "AssumeRole");
         check provider.close();
     }
-
-    cfg.timeout = 0;
-    test:assertTrue(new CredentialProvider(cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
-        timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig)
-        is CredentialResolutionError);
 }

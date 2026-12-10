@@ -29,7 +29,7 @@ public isolated class CredentialProvider {
     # });
     # ```
     #
-    # The `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` (the fields of `aws:ClientConfig`)
+    # The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` (the fields of `aws:ClientConfig`)
     # apply to the HTTP calls the provider itself makes (STS for assume-role and web identity, SSO and SSO-OIDC for
     # IAM Identity Center). STS/SSO calls that the AWS SDK makes for credentials it discovers from environment
     # variables or profile files (`DEFAULT_CREDENTIALS`, `ProfileAuthConfig`) do not use them. They are
@@ -43,15 +43,15 @@ public isolated class CredentialProvider {
     # );
     # ```
     #
-    # A connector passes the five fields of its own `ConnectionConfig` (which has more fields, so it is not an
-    # `aws:ClientConfig`) as named arguments, or builds an `aws:ClientConfig` from them. Spreading a record
-    # (`...cfg`) is not supported.
+    # The settings can be built as typed values first and passed as named arguments, or together as one
+    # `aws:ClientConfig` value. Spreading a record (`...cfg`) is not supported.
     # ```ballerina
-    # auth:CredentialProvider p1 = check new (cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
-    #   timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig);
-    # aws:ClientConfig clientConfig = {proxy: cfg.proxy, secureSocket: cfg.secureSocket, timeout: cfg.timeout,
-    #   retryConfig: cfg.retryConfig, poolConfig: cfg.poolConfig};
-    # auth:CredentialProvider p2 = check new (cfg.auth, clientConfig);
+    # aws:ProxyConfig proxy = {host: "proxy.internal", port: 3128};
+    # aws:ClientSecureSocket secureSocket = {cert: "/etc/ssl/private-ca.pem"};
+    # auth:CredentialProvider p1 = check new (authConfig, proxy = proxy, secureSocket = secureSocket, timeout = 10);
+    #
+    # aws:ClientConfig clientConfig = {proxy: proxy, secureSocket: secureSocket, timeout: 10};
+    # auth:CredentialProvider p2 = check new (authConfig, clientConfig);
     # ```
     #
     # + config - The credential source configuration

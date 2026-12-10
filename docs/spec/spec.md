@@ -118,7 +118,7 @@ A `CredentialProvider` is long-lived — constructed once (typically alongside a
 
 `close()` releases resources held by the underlying provider (background refresh threads, HTTP connections opened for STS/SSO calls). See [Resource Cleanup](#73-resource-cleanup).
 
-The `aws:ClientConfig` fields (`proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig`) configure the HTTP client of the STS, SSO and SSO-OIDC clients that this package builds for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`. They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (through `DEFAULT_CREDENTIALS` or `ProfileAuthConfig`), nor the EC2/ECS metadata calls. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Configurations](#45-client-configurations). Omitting all of them behaves exactly as before.
+The optional `aws:ClientConfig` fields (`proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig`) configure the HTTP client of the STS, SSO and SSO-OIDC clients that this package builds for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`. They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (through `DEFAULT_CREDENTIALS` or `ProfileAuthConfig`), nor the EC2/ECS metadata calls. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Configurations](#45-client-configurations). Omitting all of them behaves exactly as before.
 
 #### 2.2.2 Signer
 
@@ -333,26 +333,27 @@ Four record types and a plain `decimal` describe how to connect to AWS. They are
 
 ```ballerina
 public type ClientConfig record {|
-    ProxyConfig? proxy = ();
-    ClientSecureSocket? secureSocket = ();
-    decimal? timeout = ();
-    RetryConfig? retryConfig = ();
-    PoolConfig? poolConfig = ();
+    ProxyConfig proxy?;
+    ClientSecureSocket secureSocket?;
+    decimal timeout?;
+    RetryConfig retryConfig?;
+    PoolConfig poolConfig?;
 |};
 ```
 
-Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`, and pass the same values to `auth:CredentialProvider` (which takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported) so that STS/SSO calls behave like the service calls. Native code of connectors reads them with `ClientSettings.from(BMap)` (`io.ballerina.lib.aws.ClientSettings`, a final class whose only other public member is `NONE`) and applies them to AWS SDK clients with `ClientConfigUtils.applyClientConfig` (`io.ballerina.lib.aws.ClientConfigUtils`) and `ProviderFactory.buildProvider`. A setting that is `()` (the default) keeps the AWS SDK default. The fields are nilable rather than optional so that a connector can pass its own fields on as they are, whether they are set or not.
+Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`, and pass the same values to `auth:CredentialProvider` (which takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported) so that STS/SSO calls behave like the service calls. Native code of connectors reads them with `ClientSettings.from(BMap)` (`io.ballerina.lib.aws.ClientSettings`, a final class whose only other public member is `NONE`) and applies them to AWS SDK clients with `ClientConfigUtils.applyClientConfig` (`io.ballerina.lib.aws.ClientConfigUtils`) and `ProviderFactory.buildProvider`. A setting that is not set keeps the AWS SDK default.
 
 The settings reach the calls to the AWS service and the STS, SSO and SSO-OIDC clients that this package builds itself (for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`). They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (a web identity token, `role_arn` or SSO settings found by `DEFAULT_CREDENTIALS`, or in a profile used with `ProfileAuthConfig` with `role_arn`, `web_identity_token_file` or `sso_session`); those calls follow `HTTPS_PROXY`/`NO_PROXY`, the JVM proxy system properties and the JVM trust store. The EC2/ECS metadata calls ignore the settings too. An explicit `proxy` must therefore allow the STS and SSO hosts of the credential sources in use.
 
-A connector whose `ConnectionConfig` has more fields than `aws:ClientConfig` passes its five fields to the provider as named arguments, or builds an `aws:ClientConfig` from them:
+The settings can be built as typed values first and passed to the provider as named arguments, or together as one `aws:ClientConfig` value:
 
 ```ballerina
-auth:CredentialProvider p1 = check new (cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
-    timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig);
-aws:ClientConfig clientConfig = {proxy: cfg.proxy, secureSocket: cfg.secureSocket, timeout: cfg.timeout,
-    retryConfig: cfg.retryConfig, poolConfig: cfg.poolConfig};
-auth:CredentialProvider p2 = check new (cfg.auth, clientConfig);
+aws:ProxyConfig proxy = {host: "proxy.internal", port: 3128};
+aws:ClientSecureSocket secureSocket = {cert: "/etc/ssl/private-ca.pem"};
+auth:CredentialProvider p1 = check new (authConfig, proxy = proxy, secureSocket = secureSocket, timeout = 10);
+
+aws:ClientConfig clientConfig = {proxy: proxy, secureSocket: secureSocket, timeout: 10};
+auth:CredentialProvider p2 = check new (authConfig, clientConfig);
 ```
 
 Spreading a record into the arguments (`...cfg`) is not supported.
@@ -387,7 +388,7 @@ When set, the proxy is used for every request of the clients this package builds
 
 #### `timeout`
 
-A `decimal` number of seconds, at least `0.001`, applied as the connection timeout and the socket (read) timeout. A smaller value is rejected because a zero timeout would mean no timeout at all. The AWS SDK defaults apply when it is `()`.
+A `decimal` number of seconds, at least `0.001`, applied as the connection timeout and the socket (read) timeout. A smaller value is rejected because a zero timeout would mean no timeout at all. The AWS SDK defaults apply when it is not set.
 
 #### `RetryConfig`
 
