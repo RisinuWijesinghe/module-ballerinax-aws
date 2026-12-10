@@ -172,17 +172,18 @@ public type PoolConfig record {|
 
 # The HTTP client configuration shared by the AWS connectors and by the `auth:CredentialProvider`. Connectors include it
 # in their `ConnectionConfig` (`*aws:ClientConfig;`) and pass the same values to the credential provider. A field that
-# is not set keeps the AWS SDK default.
+# is `()` (the default) keeps the AWS SDK default. The fields are nilable rather than optional so that a connector can
+# pass its own fields on as they are (`proxy = cfg.proxy`), whether they are set or not.
 public type ClientConfig record {|
     # Forward proxy for the HTTP traffic
-    ProxyConfig proxy?;
+    ProxyConfig? proxy = ();
     # TLS settings of the connection
-    ClientSecureSocket secureSocket?;
+    ClientSecureSocket? secureSocket = ();
     # Connection and socket (read) timeout, in seconds, at least 0.001 (a zero timeout would mean no timeout). The AWS
-    # SDK defaults apply when it is not set
-    decimal timeout?;
+    # SDK defaults apply when it is `()`
+    decimal? timeout = ();
     # Retry settings
-    RetryConfig retryConfig?;
+    RetryConfig? retryConfig = ();
     # Connection pool settings
-    PoolConfig poolConfig?;
+    PoolConfig? poolConfig = ();
 |};

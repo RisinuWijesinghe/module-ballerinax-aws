@@ -29,7 +29,7 @@ public isolated class CredentialProvider {
     # });
     # ```
     #
-    # The optional `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` (the fields of `aws:ClientConfig`)
+    # The `proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig` (the fields of `aws:ClientConfig`)
     # apply to the HTTP calls the provider itself makes (STS for assume-role and web identity, SSO and SSO-OIDC for
     # IAM Identity Center). STS/SSO calls that the AWS SDK makes for credentials it discovers from environment
     # variables or profile files (`DEFAULT_CREDENTIALS`, `ProfileAuthConfig`) do not use them. They are
@@ -49,9 +49,9 @@ public isolated class CredentialProvider {
     # ```ballerina
     # auth:CredentialProvider p1 = check new (cfg.auth, proxy = cfg.proxy, secureSocket = cfg.secureSocket,
     #   timeout = cfg.timeout, retryConfig = cfg.retryConfig, poolConfig = cfg.poolConfig);
-    # auth:CredentialProvider p2 = check new (cfg.auth, aws:ClientConfig {proxy: cfg.proxy,
-    #   secureSocket: cfg.secureSocket, timeout: cfg.timeout, retryConfig: cfg.retryConfig,
-    #   poolConfig: cfg.poolConfig});
+    # aws:ClientConfig clientConfig = {proxy: cfg.proxy, secureSocket: cfg.secureSocket, timeout: cfg.timeout,
+    #   retryConfig: cfg.retryConfig, poolConfig: cfg.poolConfig};
+    # auth:CredentialProvider p2 = check new (cfg.auth, clientConfig);
     # ```
     #
     # + config - The credential source configuration

@@ -80,6 +80,9 @@ class ClientSettingsTest {
         assertSame(ClientSettings.NONE, TestSettings.of(null, null, null, null, null));
         assertSame(ClientSettings.NONE, ClientSettings.from(null));
         assertSame(ClientSettings.NONE, ClientSettings.from(map("auth", "x")));
+        // The fields of aws:ClientConfig default to (), which reaches Java as a null value under each key
+        assertSame(ClientSettings.NONE, ClientSettings.from(map("proxy", null, "secureSocket", null,
+                "timeout", null, "retryConfig", null, "poolConfig", null)));
         assertTrue(!ClientSettings.NONE.hasHttpClientSettings());
     }
 
