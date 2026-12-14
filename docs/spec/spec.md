@@ -341,7 +341,7 @@ public type ClientConfig record {|
 |};
 ```
 
-Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`, and pass the same values to `auth:CredentialProvider` (which takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported) so that STS/SSO calls behave like the service calls. Native code of connectors reads them with `ClientSettings.from(BMap)` (`io.ballerina.lib.aws.ClientSettings`, a final class whose only other public member is `NONE`) and applies them to AWS SDK clients with `ClientConfigUtils.applyClientConfig` (`io.ballerina.lib.aws.ClientConfigUtils`) and `ProviderFactory.buildProvider`. A setting that is not set keeps the AWS SDK default.
+Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`, and by default pass the same values to `auth:CredentialProvider` (which takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported) so that STS/SSO calls behave like the service calls. A connector can also offer a separate, optional `aws:ClientConfig credentialProviderConfig?;` field in its `ConnectionConfig` for the STS and SSO calls. When it is set, the connector passes it to the credential provider as given, in place of the connection's settings: the two are not merged, so a setting it does not set keeps the AWS SDK default (`{}` means the SDK defaults for every setting). When it is not set, the connection's settings are used as before. It has no effect for credential sources that make no STS or SSO calls (static keys, profiles and `DEFAULT_CREDENTIALS`). Native code of connectors reads them with `ClientSettings.from(BMap)` (`io.ballerina.lib.aws.ClientSettings`, a final class whose only other public member is `NONE`) and applies them to AWS SDK clients with `ClientConfigUtils.applyClientConfig` (`io.ballerina.lib.aws.ClientConfigUtils`) and `ProviderFactory.buildProvider`. A setting that is not set keeps the AWS SDK default.
 
 The settings reach the calls to the AWS service and the STS, SSO and SSO-OIDC clients that this package builds itself (for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`). They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (a web identity token, `role_arn` or SSO settings found by `DEFAULT_CREDENTIALS`, or in a profile used with `ProfileAuthConfig` with `role_arn`, `web_identity_token_file` or `sso_session`); those calls follow `HTTPS_PROXY`/`NO_PROXY`, the JVM proxy system properties and the JVM trust store. The EC2/ECS metadata calls ignore the settings too. An explicit `proxy` must therefore allow the STS and SSO hosts of the credential sources in use.
 
@@ -554,10 +554,12 @@ public type ConnectionConfig record {|
     auth:AuthConfig auth;
     aws:Region region;
     aws:EndpointConfig endpoint?;
+    *aws:ClientConfig;
+    aws:ClientConfig credentialProviderConfig?;
 |};
 ```
 
-This is the pattern used by `ballerinax/aws.sqs`; connectors adopting this package expose the same seven credential sources without reimplementing any of them.
+This is the pattern used by `ballerinax/aws.sqs`; connectors adopting this package expose the same seven credential sources without reimplementing any of them. The included `aws:ClientConfig` holds the HTTP client settings of the service calls, and the optional `credentialProviderConfig` gives the STS and SSO credential calls their own settings (see [Client Configurations](#45-client-configurations)).
 
 ### 8.2 Calling a Service With No Dedicated Connector
 

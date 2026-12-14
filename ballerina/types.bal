@@ -172,8 +172,9 @@ public type PoolConfig record {|
 |};
 
 # The HTTP client configuration shared by the AWS connectors and by the `auth:CredentialProvider`. Connectors include it
-# in their `ConnectionConfig` (`*aws:ClientConfig;`) and pass the same values to the credential provider. A field that
-# is not set keeps the AWS SDK default.
+# in their `ConnectionConfig` (`*aws:ClientConfig;`) and pass the same values to the credential provider, or a separate
+# `credentialProviderConfig` value when the connector offers one and it is set. A field that is not set keeps the AWS SDK
+# default.
 public type ClientConfig record {|
     # Forward proxy for the HTTP traffic
     ProxyConfig proxy?;
