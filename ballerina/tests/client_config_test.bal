@@ -37,9 +37,30 @@ isolated function testInsecureClientConfigIsLoggedOnceWithBallerinaLog() returns
         select line;
     test:assertEquals(lines.length(), 3, lines.toString());
     test:assertTrue(lines[0].includes("WARN") && lines[0].includes("secureSocket.enable = false"), lines[0]);
-    test:assertTrue(lines[0].includes("ballerinax/aws"), lines[0]);
+    test:assertTrue(lines[0].includes("module=ballerinax/aws "), lines[0]);
     test:assertTrue(lines[0].includes("client=\"auth:CredentialProvider\""), lines[0]);
     test:assertTrue(lines[1].includes("WARN") && lines[1].includes("secureSocket.verifyHostName = false"), lines[1]);
     test:assertTrue(lines[2].includes("secureSocket.enable = false"), lines[2]);
     test:assertTrue(lines[2].includes("client=\"aws.s3\""), lines[2]);
+    test:assertTrue(lines[2].includes("module=ballerinax/aws.s3 "), lines[2]);
+}
+
+const TLS_WARNING_LEVEL_LOG = "target/tls-warning-level-test.log";
+
+// tests/Config.toml sets the level of `ballerinax/aws.logleveltest` to ERROR: its warning is hidden, the one of
+// another connector is not
+@test:Config {
+    groups: ["clientConfig"],
+    dependsOn: [testInsecureClientConfigIsLoggedOnceWithBallerinaLog]
+}
+isolated function testInsecureClientConfigWarningFollowsTheConnectorModuleLevel() returns error? {
+    check log:setOutputFile(TLS_WARNING_LEVEL_LOG, log:OVERWRITE);
+    logInsecureClientConfig({enable: false}, "aws.logleveltest");
+    logInsecureClientConfig({enable: false}, "aws.s3");
+
+    string[] lines = from string line in check io:fileReadLines(TLS_WARNING_LEVEL_LOG)
+        where line.trim() != ""
+        select line;
+    test:assertEquals(lines.length(), 1, lines.toString());
+    test:assertTrue(lines[0].includes("client=\"aws.s3\""), lines[0]);
 }
