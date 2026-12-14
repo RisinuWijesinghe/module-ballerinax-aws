@@ -257,3 +257,19 @@ isolated function testInsecureSecureSocketIsLoggedOncePerProvider() returns erro
     check insecure.close();
     check secure.close();
 }
+
+// A provider that fails to initialize logs no warning, even if its TLS check is disabled.
+@test:Config {
+    groups: ["credentialProvider", "clientConfig"]
+}
+isolated function testInsecureSecureSocketIsNotLoggedWhenInitFails() returns error? {
+    string logFile = "target/provider-tls-warning-failed-init-test.log";
+    check log:setOutputFile(logFile, log:OVERWRITE);
+    CredentialProvider|CredentialResolutionError provider = new (staticAuth, timeout = 0,
+        secureSocket = {enable: false});
+    test:assertTrue(provider is CredentialResolutionError);
+    string[] lines = from string line in check io:fileReadLines(logFile)
+        where line.includes("secureSocket")
+        select line;
+    test:assertEquals(lines.length(), 0, lines.toString());
+}

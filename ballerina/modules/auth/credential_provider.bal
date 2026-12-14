@@ -64,8 +64,9 @@ public isolated class CredentialProvider {
     # invalid, or `()`
     public isolated function init(AuthConfig config, *aws:ClientConfig clientConfig)
             returns CredentialResolutionError? {
+        check externInitProvider(self, config, clientConfig);
+        // Logged only for a provider that was created
         aws:logInsecureClientConfig(clientConfig?.secureSocket);
-        return externInitProvider(self, config, clientConfig);
     }
 
     # Returns currently-valid credentials for signing a request. Fresh

@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Fixed
 - Log the warning of `aws:logInsecureClientConfig` under the connector's module (`ballerinax/aws.s3` for the client name `aws.s3`) instead of `ballerinax/aws`, so that a per-module log level in `Config.toml` applies to one connector
+- Log the warning of `auth:CredentialProvider` for a disabled TLS check only after the provider is created, so an `init` that fails on an invalid configuration logs no warning
 
 ## [1.2.0] - 2026-12-10
 
