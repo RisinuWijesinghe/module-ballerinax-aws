@@ -1,4 +1,0 @@
-# The module of a connector whose TLS warning is hidden by its own log level (see client_config_test.bal)
-[[ballerina.log.modules]]
-name = "ballerinax/aws.logleveltest"
-level = "ERROR"

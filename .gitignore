@@ -44,8 +44,6 @@ target/
 generated/
 .ballerina
 **/Config.toml
-# Holds only the log level the TLS warning test needs, no credentials
-!ballerina/tests/Config.toml
 
 # Ignore Gradle project-specific cache directory
 .gradle
