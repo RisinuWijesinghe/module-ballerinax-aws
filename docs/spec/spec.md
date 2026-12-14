@@ -367,6 +367,16 @@ public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocke
 
 Logs a warning with `ballerina/log` when `secureSocket.enable` is `false` (certificate validation off) or, otherwise, when `secureSocket.verifyHostName` is `false` (host name verification off). `auth:CredentialProvider` calls it in `init`. A connector that builds its AWS SDK clients natively, without `auth:CredentialProvider`, calls it once in its own `init` with its name (`aws:logInsecureClientConfig(config?.secureSocket, "aws.s3");`), so each client logs the warning once. The name is logged as the `client` key (`client="aws.s3"`), so the warnings of different clients in one program can be told apart. As a `ballerina/log` message it follows the program's log configuration: a `ballerina.log` level of `ERROR`, for example, hides it.
 
+`ballerina/log` would attribute the warning to `ballerinax/aws`, the package that calls `log:printWarn`. A client name that starts with `aws.` is therefore also passed as the module (`module=ballerinax/aws.s3` for `aws.s3`), so a per-module level hides the warning of one connector only:
+
+```toml
+[[ballerina.log.modules]]
+name = "ballerinax/aws.s3"
+level = "ERROR"
+```
+
+Other client names, including the default `auth:CredentialProvider`, are logged under `ballerinax/aws`.
+
 #### `ProxyConfig`
 
 | Field | Type | Default | Description |

@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+### Fixed
+- Log the warning of `aws:logInsecureClientConfig` under the connector's module (`ballerinax/aws.s3` for the client name `aws.s3`) instead of `ballerinax/aws`, so that a per-module log level in `Config.toml` applies to one connector
+
+## [1.2.0] - 2026-12-10
+
 ### Added
 - Add the `aws:ProxyConfig`, `aws:ClientSecureSocket`, `aws:RetryConfig` and `aws:PoolConfig` types for the HTTP client configurations of AWS connectors (proxy, additional trusted certificates, retries and connection pool; timeouts are plain `decimal` seconds)
 - Add the `aws:ClientConfig` record (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`) that connectors include in their `ConnectionConfig`

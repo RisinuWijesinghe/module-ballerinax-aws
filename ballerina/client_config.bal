@@ -21,7 +21,15 @@ import ballerina/log;
 # builds its AWS SDK clients natively (not through `auth:CredentialProvider`) calls it once in its own `init`, so each
 # client logs the warning once. It is logged with `ballerina/log`, so the log configuration of the program applies
 # (for example, a `ballerina.log` level of `ERROR` hides it). The client name is logged as the `client` key, so the
-# warnings of different clients in one program can be told apart.
+# warnings of different clients in one program can be told apart. A client name that starts with `aws.` is also
+# logged as the module (`ballerinax/aws.s3` for `aws.s3`), so a per-module level in `Config.toml` hides the warning
+# of that connector only:
+# ```toml
+# [[ballerina.log.modules]]
+# name = "ballerinax/aws.s3"
+# level = "ERROR"
+# ```
+# Other names are logged under `ballerinax/aws`.
 # ```ballerina
 # aws:logInsecureClientConfig(config?.secureSocket, "aws.s3");
 # ```
@@ -33,13 +41,16 @@ public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocke
     if secureSocket is () {
         return;
     }
+    // `ballerina/log` takes the module of a log line, and so its per-module level, from the caller of `printWarn`,
+    // which is this package. Pass the connector's module instead, so that its level applies
+    string moduleName = clientName.startsWith("aws.") ? "ballerinax/" + clientName : "ballerinax/aws";
     if !secureSocket.enable {
         log:printWarn("TLS certificate validation is disabled (secureSocket.enable = false): every server " +
             "certificate is trusted and host names are not verified. Do not use this in production",
-            'client = clientName);
+            'client = clientName, 'module = moduleName);
     } else if !secureSocket.verifyHostName {
         log:printWarn("Host name verification is disabled (secureSocket.verifyHostName = false): the server " +
             "certificate is still validated, but a certificate issued for another host is accepted",
-            'client = clientName);
+            'client = clientName, 'module = moduleName);
     }
 }
