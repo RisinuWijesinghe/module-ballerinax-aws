@@ -192,6 +192,12 @@ version = "4.5.14"
 path = "./lib/httpclient-4.5.14.jar"
 
 [[platform.java21.dependency]]
+groupId = "commons-codec"
+artifactId = "commons-codec"
+version = "1.11"
+path = "./lib/commons-codec-1.11.jar"
+
+[[platform.java21.dependency]]
 groupId = "org.reactivestreams"
 artifactId = "reactive-streams"
 version = "1.0.4"
