@@ -54,8 +54,8 @@ public isolated class CredentialProvider {
     # auth:CredentialProvider p2 = check new (authConfig, clientConfig);
     # ```
     #
-    # A `secureSocket` that turns off certificate validation or host name verification logs a warning (see
-    # `aws:logInsecureClientConfig`).
+    # The provider logs no warning for a `secureSocket` that turns off certificate validation or host name
+    # verification: the connector that creates it calls `aws:logInsecureClientConfig` with its own name.
     #
     # + config - The credential source configuration
     # + clientConfig - The HTTP client configuration (`proxy`, `secureSocket`, `timeout`, `retryConfig`, `poolConfig`)
@@ -65,8 +65,6 @@ public isolated class CredentialProvider {
     public isolated function init(AuthConfig config, *aws:ClientConfig clientConfig)
             returns CredentialResolutionError? {
         check externInitProvider(self, config, clientConfig);
-        // Logged only for a provider that was created
-        aws:logInsecureClientConfig(clientConfig?.secureSocket);
     }
 
     # Returns currently-valid credentials for signing a request. Fresh

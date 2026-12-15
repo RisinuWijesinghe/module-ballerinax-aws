@@ -23,7 +23,7 @@ The conforming implementation of the specification is released. Any deviation fr
         * 2.1.2 [Endpoint Resolution](#212-endpoint-resolution)
     * 2.2 [Auth Submodule](#22-auth-submodule)
         * 2.2.1 [`CredentialProvider`](#221-credentialprovider)
-        * 2.2.2 [Signer](#222-signer)
+        * 2.2.2 [`getSignedHeaders`](#222-getsignedheaders)
 3. [Credential Configuration](#3-credential-configuration)
     * 3.1 [`StaticAuthConfig`](#31-staticauthconfig)
     * 3.2 [`ProfileAuthConfig`](#32-profileauthconfig)
@@ -37,7 +37,7 @@ The conforming implementation of the specification is released. Any deviation fr
     * 4.2 [`SignatureRequest`](#42-signaturerequest)
     * 4.3 [`EndpointConfig`](#43-endpointconfig)
     * 4.4 [`ErrorDetails`](#44-errordetails)
-    * 4.5 [Client Configurations](#45-client-configurations)
+    * 4.5 [`ClientConfig`](#45-clientconfig)
 5. [Errors](#5-errors)
     * 5.1 [`Error`](#51-error)
     * 5.2 [`CredentialResolutionError`](#52-credentialresolutionerror)
@@ -118,9 +118,9 @@ A `CredentialProvider` is long-lived — constructed once (typically alongside a
 
 `close()` releases resources held by the underlying provider (background refresh threads, HTTP connections opened for STS/SSO calls). See [Resource Cleanup](#73-resource-cleanup).
 
-The optional `aws:ClientConfig` fields (`proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig`) configure the HTTP client of the STS, SSO and SSO-OIDC clients that this package builds for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`. They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (through `DEFAULT_CREDENTIALS` or `ProfileAuthConfig`), nor the EC2/ECS metadata calls. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. See [Client Configurations](#45-client-configurations). Omitting all of them behaves exactly as before.
+The optional `aws:ClientConfig` fields (`proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig`) configure the HTTP client of the STS, SSO and SSO-OIDC clients that this package builds for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`. They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (through `DEFAULT_CREDENTIALS` or `ProfileAuthConfig`), nor the EC2/ECS metadata calls. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. The provider logs no warning for a `secureSocket` that turns off a TLS check; the connector that creates it does (see [Warnings for disabled TLS checks](#warnings-for-disabled-tls-checks)). See [`ClientConfig`](#45-clientconfig). Omitting all of them behaves exactly as before.
 
-#### 2.2.2 Signer
+#### 2.2.2 `getSignedHeaders`
 
 Request signing is a plain function, [`getSignedHeaders`](#63-getsignedheaders) (see [Functions](#6-functions)), rather than a class — signing is stateless given a request, credentials, region, and service name, so no signer instance needs to be constructed or held alongside the `CredentialProvider`.
 
@@ -327,7 +327,7 @@ public type ErrorDetails record {|
 |};
 ```
 
-### 4.5 Client Configurations
+### 4.5 `ClientConfig`
 
 Four record types and a plain `decimal` describe how to connect to AWS. They are the fields of the `aws:ClientConfig` record:
 
@@ -341,7 +341,14 @@ public type ClientConfig record {|
 |};
 ```
 
-Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`, and by default pass the same values to `auth:CredentialProvider` (which takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported) so that STS/SSO calls behave like the service calls. A connector can also offer a separate, optional `aws:ClientConfig credentialProviderConfig?;` field in its `ConnectionConfig` for the STS and SSO calls. When it is set, the connector passes it to the credential provider as given, in place of the connection's settings: the two are not merged, so a setting it does not set keeps the AWS SDK default (`{}` means the SDK defaults for every setting). When it is not set, the connection's settings are used as before. It has no effect for credential sources that make no STS or SSO calls (static keys, profiles and `DEFAULT_CREDENTIALS`). Native code of connectors reads them with `ClientSettings.from(BMap)` (`io.ballerina.lib.aws.ClientSettings`, a final class whose only other public member is `NONE`) and applies them to AWS SDK clients with `ClientConfigUtils.applyClientConfig` (`io.ballerina.lib.aws.ClientConfigUtils`) and `ProviderFactory.buildProvider`. A setting that is not set keeps the AWS SDK default.
+Connectors include it in their `ConnectionConfig` (`*aws:ClientConfig;`), next to `endpoint`. `auth:CredentialProvider` takes `*aws:ClientConfig` too, so `proxy = ...` and the other fields can be passed as named arguments, or a `ClientConfig` value as the second argument; spreading a record with `...` is not supported.
+
+A connector uses two separate configurations:
+
+- The connection's settings (the included `aws:ClientConfig`) apply to the calls to the AWS service.
+- The optional `aws:ClientConfig credentialProviderConfig?;` field of its `ConnectionConfig` applies to the STS and SSO calls of the credential provider. When it is set, the connector passes it to `auth:CredentialProvider` as given: the two configurations are not merged, so a setting it does not set keeps the AWS SDK default (`{}` means the SDK defaults for every setting). When it is not set, the connector passes the connection's settings, so the STS and SSO calls behave like the service calls. It has no effect for credential sources that make no STS or SSO calls (static keys, profiles and `DEFAULT_CREDENTIALS`).
+
+A setting that is not set in either configuration keeps the AWS SDK default.
 
 The settings reach the calls to the AWS service and the STS, SSO and SSO-OIDC clients that this package builds itself (for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`). They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (a web identity token, `role_arn` or SSO settings found by `DEFAULT_CREDENTIALS`, or in a profile used with `ProfileAuthConfig` with `role_arn`, `web_identity_token_file` or `sso_session`); those calls follow `HTTPS_PROXY`/`NO_PROXY`, the JVM proxy system properties and the JVM trust store. The EC2/ECS metadata calls ignore the settings too. An explicit `proxy` must therefore allow the STS and SSO hosts of the credential sources in use.
 
@@ -365,7 +372,7 @@ public isolated function logInsecureClientConfig(ClientSecureSocket? secureSocke
         string clientName = "auth:CredentialProvider");
 ```
 
-Logs a warning with `ballerina/log` when `secureSocket.enable` is `false` (certificate validation off) or, otherwise, when `secureSocket.verifyHostName` is `false` (host name verification off). `auth:CredentialProvider` calls it at the end of `init`, after the provider is created. A connector that builds its AWS SDK clients natively, without `auth:CredentialProvider`, calls it once in its own `init` with its name (`aws:logInsecureClientConfig(config?.secureSocket, "aws.s3");`), after its clients are created, so each client that is created logs the warning once and a configuration that fails at `init` logs nothing. The name is logged as the `client` key (`client="aws.s3"`), so the warnings of different clients in one program can be told apart. As a `ballerina/log` message it follows the program's log configuration: a `ballerina.log` level of `ERROR`, for example, hides it.
+Logs a warning with `ballerina/log` when `secureSocket.enable` is `false` (certificate validation off) or, otherwise, when `secureSocket.verifyHostName` is `false` (host name verification off). `auth:CredentialProvider` does not call it. A connector calls it in its own `init` with its name, after its clients and its credential provider are created, for each of its two configurations: once for the connection's `secureSocket`, for every credential source (`aws:logInsecureClientConfig(config?.secureSocket, "aws.s3");`), and once for the `secureSocket` of `credentialProviderConfig` when that is set and passed to the credential provider. Each client that is created thus logs a warning once per configuration with a disabled check, and a configuration that fails at `init` logs nothing. Code that creates an `auth:CredentialProvider` directly calls it itself. The name is logged as the `client` key (`client="aws.s3"`), so the warnings of different clients in one program can be told apart. As a `ballerina/log` message it follows the program's log configuration: a `ballerina.log` level of `ERROR`, for example, hides it.
 
 `ballerina/log` would attribute the warning to `ballerinax/aws`, the package that calls `log:printWarn`. A client name that starts with `aws.` is therefore also passed as the module (`module=ballerinax/aws.s3` for `aws.s3`), so a per-module level hides the warning of one connector only:
 
@@ -559,7 +566,7 @@ public type ConnectionConfig record {|
 |};
 ```
 
-This is the pattern used by `ballerinax/aws.sqs`; connectors adopting this package expose the same seven credential sources without reimplementing any of them. The included `aws:ClientConfig` holds the HTTP client settings of the service calls, and the optional `credentialProviderConfig` gives the STS and SSO credential calls their own settings (see [Client Configurations](#45-client-configurations)).
+This is the pattern used by `ballerinax/aws.sqs`; connectors adopting this package expose the same seven credential sources without reimplementing any of them. The included `aws:ClientConfig` holds the HTTP client settings of the service calls, and the optional `credentialProviderConfig` gives the STS and SSO credential calls their own settings (see [`ClientConfig`](#45-clientconfig)).
 
 ### 8.2 Calling a Service With No Dedicated Connector
 

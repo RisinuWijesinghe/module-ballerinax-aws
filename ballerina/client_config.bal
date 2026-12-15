@@ -17,9 +17,9 @@
 import ballerina/log;
 
 # Logs a warning when TLS settings turn off a security check: certificate validation (`enable = false`) or host name
-# verification (`verifyHostName = false`). `auth:CredentialProvider` calls it in its `init`, and a connector that
-# builds its AWS SDK clients natively (not through `auth:CredentialProvider`) calls it once in its own `init`, so each
-# client logs the warning once. It is logged with `ballerina/log`, so the log configuration of the program applies
+# verification (`verifyHostName = false`). A connector calls it in its own `init` with its name, after its clients are
+# created: once for the connection's `secureSocket`, and once for the `secureSocket` of its `credentialProviderConfig`
+# when that is set and passed to `auth:CredentialProvider`, which does not call it itself. It is logged with `ballerina/log`, so the log configuration of the program applies
 # (for example, a `ballerina.log` level of `ERROR` hides it). The client name is logged as the `client` key, so the
 # warnings of different clients in one program can be told apart. A client name that starts with `aws.` is also
 # logged as the module (`ballerinax/aws.s3` for `aws.s3`), so a per-module level in `Config.toml` hides the warning
