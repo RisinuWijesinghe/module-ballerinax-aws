@@ -30,6 +30,9 @@ const PROXIED_KEY_PREFIX = "ASIAPROXIED";
 
 listener http:Listener mockStsListener = new (MOCK_STS_PORT);
 
+// The Proxy-Authorization header of the last request that reached the mock as a forward proxy
+isolated string? lastProxyAuthorization = ();
+
 service / on mockStsListener {
     resource function post .(http:Request req) returns http:Response|error {
         return mockStsResponse(req, ROOT_KEY_PREFIX);
@@ -37,6 +40,10 @@ service / on mockStsListener {
 
     // A forward proxy receives the absolute URI of its target as the request path (see client_config_test.bal)
     resource function post [string... path](http:Request req) returns http:Response|error {
+        string|http:HeaderNotFoundError proxyAuthorization = req.getHeader("Proxy-Authorization");
+        lock {
+            lastProxyAuthorization = proxyAuthorization is string ? proxyAuthorization : ();
+        }
         return mockStsResponse(req, PROXIED_KEY_PREFIX);
     }
 }

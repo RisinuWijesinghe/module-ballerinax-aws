@@ -49,6 +49,10 @@ isolated function testAssumeRoleThroughProxyWithBasicAuth() returns error? {
         proxy = {host: "localhost", port: MOCK_STS_PORT, userName: "proxyuser", password: "proxypass"});
     Credentials credentials = check provider.getCredentials();
     test:assertEquals(credentials.accessKeyId, PROXIED_KEY_PREFIX + "AssumeRole");
+    // Base64 of proxyuser:proxypass
+    lock {
+        test:assertEquals(lastProxyAuthorization, "Basic cHJveHl1c2VyOnByb3h5cGFzcw==");
+    }
     check provider.close();
 }
 
