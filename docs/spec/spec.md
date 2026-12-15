@@ -23,7 +23,7 @@ The conforming implementation of the specification is released. Any deviation fr
         * 2.1.2 [Endpoint Resolution](#212-endpoint-resolution)
     * 2.2 [Auth Submodule](#22-auth-submodule)
         * 2.2.1 [`CredentialProvider`](#221-credentialprovider)
-        * 2.2.2 [`getSignedHeaders`](#222-getsignedheaders)
+        * 2.2.2 [Signer](#222-signer)
 3. [Credential Configuration](#3-credential-configuration)
     * 3.1 [`StaticAuthConfig`](#31-staticauthconfig)
     * 3.2 [`ProfileAuthConfig`](#32-profileauthconfig)
@@ -120,7 +120,7 @@ A `CredentialProvider` is long-lived — constructed once (typically alongside a
 
 The optional `aws:ClientConfig` fields (`proxy`, `secureSocket`, `timeout`, `retryConfig` and `poolConfig`) configure the HTTP client of the STS, SSO and SSO-OIDC clients that this package builds for `AssumeRoleConfig`, `WebIdentityConfig` and `SsoAuthConfig`, including a nested `sourceCredentials`. They do not reach the STS and SSO calls that the AWS SDK makes on its own for credential sources it discovers from environment variables or profile files (through `DEFAULT_CREDENTIALS` or `ProfileAuthConfig`), nor the EC2/ECS metadata calls. They are validated by `init`, which returns a `CredentialResolutionError` for an invalid value. The provider logs no warning for a `secureSocket` that turns off a TLS check; the connector that creates it does (see [Warnings for disabled TLS checks](#warnings-for-disabled-tls-checks)). See [`ClientConfig`](#45-clientconfig). Omitting all of them behaves exactly as before.
 
-#### 2.2.2 `getSignedHeaders`
+#### 2.2.2 Signer
 
 Request signing is a plain function, [`getSignedHeaders`](#63-getsignedheaders) (see [Functions](#6-functions)), rather than a class — signing is stateless given a request, credentials, region, and service name, so no signer instance needs to be constructed or held alongside the `CredentialProvider`.
 
