@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+### Changed
+- `auth:CredentialProvider` no longer logs the warning for a disabled TLS check (`secureSocket.enable` or `secureSocket.verifyHostName` set to `false`). The connector that creates the provider calls `aws:logInsecureClientConfig` with its own name, so the warning is logged under the connector's module, for every credential source. Code that creates an `auth:CredentialProvider` directly calls `aws:logInsecureClientConfig` itself to keep the warning
+
 ### Fixed
 - Log the warning of `aws:logInsecureClientConfig` under the connector's module (`ballerinax/aws.s3` for the client name `aws.s3`) instead of `ballerinax/aws`, so that a per-module log level in `Config.toml` applies to one connector
 

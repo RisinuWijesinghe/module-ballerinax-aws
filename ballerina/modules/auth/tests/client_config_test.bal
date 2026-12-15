@@ -238,22 +238,24 @@ isolated function testDocumentedTypedSettingsExample() returns error? {
     }
 }
 
-// `init` logs the warning for a disabled TLS check once per provider, with ballerina/log.
+// The provider logs no warning for a disabled TLS check: the connector that creates it calls
+// aws:logInsecureClientConfig with its own name.
 @test:Config {
     groups: ["credentialProvider", "clientConfig"]
 }
-isolated function testInsecureSecureSocketIsLoggedOncePerProvider() returns error? {
+isolated function testInsecureSecureSocketIsNotLoggedByProvider() returns error? {
     string logFile = "target/provider-tls-warning-test.log";
     check log:setOutputFile(logFile, log:OVERWRITE);
     CredentialProvider insecure = check new (assumeRoleConfig(UNRESOLVABLE_STS_ENDPOINT),
         proxy = {host: "localhost", port: MOCK_STS_PORT}, secureSocket = {enable: false});
-    CredentialProvider secure = check new (staticAuth, secureSocket = {});
+    CredentialProvider noHostNameCheck = check new (staticAuth, secureSocket = {verifyHostName: false});
+    CredentialProvider|CredentialResolutionError failed = new (staticAuth, timeout = 0,
+        secureSocket = {enable: false});
+    test:assertTrue(failed is CredentialResolutionError);
     string[] lines = from string line in check io:fileReadLines(logFile)
         where line.includes("secureSocket")
         select line;
-    test:assertEquals(lines.length(), 1, lines.toString());
-    test:assertTrue(lines[0].includes("WARN") && lines[0].includes("secureSocket.enable = false"), lines[0]);
-    test:assertTrue(lines[0].includes("client=\"auth:CredentialProvider\""), lines[0]);
+    test:assertEquals(lines.length(), 0, lines.toString());
     check insecure.close();
-    check secure.close();
+    check noHostNameCheck.close();
 }
